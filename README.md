@@ -18,8 +18,9 @@ objects, so the existing script tree and editor keep working; what decides who r
 
 ## Requirements
 
-- **js-controller 8.0.0 or newer.** The first release with the `common.platform: "Python"` start
-  path.
+- **js-controller 8.0.2 or newer.** 8.0.0 brought the `common.platform: "Python"` start path; since
+  8.0.2 it takes the start file from `main` in package.json, like for every other adapter, and no
+  longer from `common.main`, which this adapter does not set any more.
 - **The `py-controller` adapter (0.1.2 or newer), on the same host.** This is not optional.
   js-controller only ever *checks* whether a Python environment exists — it never builds one. Without
   py-controller there is no virtual environment, so the instance is never started and the log says
@@ -30,7 +31,7 @@ objects, so the existing script tree and editor keep working; what decides who r
   `node_modules`:
 
   ```json
-  "dependencies": [{ "js-controller": ">=8.0.0", "py-controller": ">=0.1.2" }]
+  "dependencies": [{ "js-controller": ">=8.0.2", "py-controller": ">=0.1.2" }]
   ```
 
 ## Why the adapter is itself written in Python
@@ -336,7 +337,7 @@ relative to it, so it stays where those tools are run from.
 
 `npm run test:package` validates package.json and io-package.json against the ioBroker schema. That
 matters more here than for an ordinary adapter, because this one declares `common.platform: "Python"`
-and a `main` pointing into `python/` — fields almost nothing else uses, so a mistake in them would
+and a `main` in package.json pointing into `python/` — fields almost nothing else uses, so a mistake in them would
 surface only when the controller refuses to start an instance.
 
 **There is no `@iobroker/testing` integration test, and there cannot be one yet.** That harness empties
@@ -374,6 +375,7 @@ Honest list, in the order I would tackle it:
 	### **WORK IN PROGRESS**
 -->
 ### **WORK IN PROGRESS**
+* (@GermanBluefox) `common.main` is gone from io-package.json: js-controller 8.0.2 takes the start file of a Python adapter from `main` in package.json, like for every other adapter. Requires js-controller 8.0.2
 * (@GermanBluefox) The script editor tab is translated into all eleven admin languages; it knew only English, German and Russian
 
 ### 0.0.8 (2026-12-14)

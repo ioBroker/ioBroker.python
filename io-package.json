@@ -38,7 +38,6 @@
       "automation"
     ],
     "platform": "Python",
-    "main": "python/iobpython/__main__.py",
     "mode": "daemon",
     "compact": false,
     "tier": 1,
@@ -121,7 +120,7 @@
     },
     "dependencies": [
       {
-        "js-controller": ">=8.0.0",
+        "js-controller": ">=8.0.2",
         "py-controller": ">=0.1.2"
       }
     ],
