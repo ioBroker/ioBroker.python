@@ -1,26 +1,16 @@
 /**
- * What Monaco knows about a logic script beyond its colours: completions, and where the problems
- * are.
+ * What Monaco knows about a Python logic script: its colours and its completions.
  *
  * The completions come from the engine's own stub, so the editor offers exactly the API the engine
- * installs -- see `completions.ts`. The problems come from the engine itself, because the only
- * thing that can say whether a script compiles is the Python that will run it; this module just
- * puts the answer on the right lines.
+ * installs -- see `completions.ts`.
  */
 import * as monaco from './monaco';
 import { parseStub, resolveChain, type Api, type Entry } from './completions';
+import type { SecretInfo } from './types';
 import stub from '../../python/iobpython/scripting.pyi?raw';
+import { conf as pythonConf, language as pythonGrammar } from 'monaco-editor/languages/definitions/python/python.js';
 
 const API: Api = parseStub(stub);
-
-/** Owner of the markers this module sets, so it never clears anyone else's. */
-const OWNER = 'python-engine';
-
-/** One credential of the central store, as the engine reports it: names only, never a value. */
-export interface SecretInfo {
-    name: string;
-    fields: string[];
-}
 
 /**
  * The credentials this installation has. Unlike everything else the editor offers, these cannot
@@ -58,17 +48,6 @@ function secretSuggestions(parts: string[], range: monaco.IRange): monaco.langua
     return [];
 }
 
-/** One problem, as the engine reports it. */
-export interface Problem {
-    message: string;
-    line: number;
-    column: number;
-    endLine: number;
-    endColumn: number;
-    code: string;
-    severity: string;
-}
-
 /**
  * The type a chain like `event.state.` starts in.
  *
@@ -103,12 +82,23 @@ function toCompletion(entry: Entry, range: monaco.IRange): monaco.languages.Comp
 
 let registered = false;
 
-/** Register the completion provider once, whatever number of editors come and go. */
+/** Register the language and its completion provider once, whatever number of editors come and go. */
 export function registerPythonLanguage(): void {
     if (registered) {
         return;
     }
     registered = true;
+
+    // Registered eagerly. `python/register` registers a *lazy* grammar: the tokenizer arrives
+    // through a dynamic import the first time a Python model is tokenized. That indirection buys
+    // nothing when there is one language and it is always the one in use -- and it costs: the
+    // chunk it loads is a separate request that has to succeed before a single keyword is
+    // coloured, and a build that rewrites dynamic imports (a dev server pre-bundling this package,
+    // say) silently leaves the editor monochrome. Registering the grammar here makes it part of
+    // this module and removes the failure.
+    monaco.languages.register({ id: 'python', extensions: ['.py', '.pyw'], aliases: ['Python', 'py'] });
+    monaco.languages.setLanguageConfiguration('python', pythonConf);
+    monaco.languages.setMonarchTokensProvider('python', pythonGrammar);
 
     monaco.languages.registerCompletionItemProvider('python', {
         triggerCharacters: ['.'],
@@ -167,20 +157,4 @@ export function registerPythonLanguage(): void {
             return { suggestions: API.globals.map(entry => toCompletion(entry, range)) };
         },
     });
-}
-
-/** Underline what the engine found wrong with a script, or clear it when there is nothing. */
-export function setProblems(model: monaco.editor.ITextModel, problems: Problem[]): void {
-    monaco.editor.setModelMarkers(
-        model,
-        OWNER,
-        problems.map(problem => ({
-            message: problem.code ? `${problem.message} (${problem.code})` : problem.message,
-            severity: problem.severity === 'error' ? monaco.MarkerSeverity.Error : monaco.MarkerSeverity.Warning,
-            startLineNumber: problem.line,
-            startColumn: problem.column,
-            endLineNumber: problem.endLine,
-            endColumn: problem.endColumn,
-        })),
-    );
 }

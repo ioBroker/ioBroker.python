@@ -46,12 +46,10 @@
     "New folder": "Nowy folder",
     "New script": "Nowy skrypt",
     "New script in this folder": "Nowy skrypt w tym folderze",
-    "No Python scripts yet. Use \"New\" to create one.": "Brak skryptów Pythona. Użyj \"Nowy\", aby utworzyć skrypt.",
     "Only an empty folder can be deleted": "Można usunąć tylko pusty folder",
     "Open script": "Otwarty skrypt",
     "Pause script": "Wstrzymaj skrypt",
     "Pick a state": "Wybierz stan",
-    "Python scripts": "Skrypty Pythona",
     "Redo": "Ponów",
     "Rename, or move to another instance": "Zmień nazwę lub przenieś do innej instancji",
     "Restart script": "Uruchom ponownie skrypt",
@@ -69,9 +67,7 @@
     "Show script list": "Pokaż listę skryptów",
     "Stopped -- click to start": "Zatrzymany — kliknij, aby uruchomić",
     "That name has no usable characters.": "Ta nazwa nie zawiera użytecznych znaków.",
-    "There is no python instance to assign the script to.": "Brak instancji python, do której można przypisać skrypt.",
     "Undo": "Cofnij",
     "Which engine runs this script": "Który silnik uruchamia ten skrypt",
-    "no instance": "brak instancji",
-    "no python instance": "brak instancji python"
+    "no instance": "brak instancji"
 }

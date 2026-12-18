@@ -46,12 +46,10 @@
     "New folder": "Нова папка",
     "New script": "Новий скрипт",
     "New script in this folder": "Новий скрипт у цій папці",
-    "No Python scripts yet. Use \"New\" to create one.": "Python-скриптів ще немає. Скористайтеся \"Новий\", щоб створити.",
     "Only an empty folder can be deleted": "Видалити можна лише порожню папку",
     "Open script": "Відкритий скрипт",
     "Pause script": "Призупинити скрипт",
     "Pick a state": "Вибрати стан",
-    "Python scripts": "Скрипти Python",
     "Redo": "Повторити",
     "Rename, or move to another instance": "Перейменувати або перемістити до іншого екземпляра",
     "Restart script": "Перезапустити скрипт",
@@ -69,9 +67,7 @@
     "Show script list": "Показати список скриптів",
     "Stopped -- click to start": "Зупинено — натисніть, щоб запустити",
     "That name has no usable characters.": "Ця назва не містить придатних символів.",
-    "There is no python instance to assign the script to.": "Немає екземпляра python, якому можна призначити скрипт.",
     "Undo": "Скасувати дію",
     "Which engine runs this script": "Який рушій виконує цей скрипт",
-    "no instance": "немає екземпляра",
-    "no python instance": "немає екземпляра python"
+    "no instance": "немає екземпляра"
 }

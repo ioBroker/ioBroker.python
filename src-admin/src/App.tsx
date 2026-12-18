@@ -58,19 +58,22 @@ import {
 import { CodeEditor, forgetModel, showProblems, type CodeEditorHandle } from './components/CodeEditor';
 import { ScriptTabs } from './components/ScriptTabs';
 import { DocDialog } from './components/DocDialog';
-import { parseLog, type RawLog } from './log';
-import { setSecrets, type Problem, type SecretInfo } from './python-language';
+import { ENGINE } from './engine';
 import { FOLLOW, LogPane } from './components/LogPane';
 import { ScriptTree } from './components/ScriptTree';
 import {
     allFolderIds,
     buildTree,
+    engineText,
     ENGINE_TYPE,
     PREFIX,
     TEMPLATE,
     type FolderObject,
     type LogLine,
+    type Problem,
+    type RawLog,
     type ScriptObject,
+    type SecretInfo,
     type TreeNode,
 } from './types';
 
@@ -140,10 +143,10 @@ function trimPerSource(lines: LogLine[], limit: number): LogLine[] {
     return kept.reverse();
 }
 
-const SESSION_KEY = 'python.session';
+const SESSION_KEY = `${ENGINE.storagePrefix}.session`;
 
 /** Every instance's alive flag, as one subscription. */
-const ALIVE_PATTERN = 'system.adapter.python.*.alive';
+const ALIVE_PATTERN = `system.adapter.${ENGINE.adapter}.*.alive`;
 
 function readSession(): Partial<Session> {
     try {
@@ -300,17 +303,17 @@ export default class App extends GenericApp<AppProps, AppState> {
             alive: {},
             activeFolder: '',
             dragOver: null,
-            logFilter: window.localStorage.getItem('python.logFilter') ?? FOLLOW,
-            autoScroll: window.localStorage.getItem('python.autoScroll') !== 'false',
-            logOnRight: window.localStorage.getItem('python.logOnRight') === 'true',
-            hideLog: window.localStorage.getItem('python.hideLog') === 'true',
-            hideList: window.localStorage.getItem('python.hideList') === 'true',
+            logFilter: window.localStorage.getItem(`${ENGINE.storagePrefix}.logFilter`) ?? FOLLOW,
+            autoScroll: window.localStorage.getItem(`${ENGINE.storagePrefix}.autoScroll`) !== 'false',
+            logOnRight: window.localStorage.getItem(`${ENGINE.storagePrefix}.logOnRight`) === 'true',
+            hideLog: window.localStorage.getItem(`${ENGINE.storagePrefix}.hideLog`) === 'true',
+            hideList: window.localStorage.getItem(`${ENGINE.storagePrefix}.hideList`) === 'true',
             showDoc: false,
             formatError: null,
             formatting: false,
-            docContents: window.localStorage.getItem('python.docContents') !== 'false',
-            splitSizes: readSizes('python.splitSizes', [22, 78]),
-            logSizes: readSizes('python.logSizes', [75, 25]),
+            docContents: window.localStorage.getItem(`${ENGINE.storagePrefix}.docContents`) !== 'false',
+            splitSizes: readSizes(`${ENGINE.storagePrefix}.splitSizes`, [22, 78]),
+            logSizes: readSizes(`${ENGINE.storagePrefix}.logSizes`, [75, 25]),
         };
     }
 
@@ -354,7 +357,7 @@ export default class App extends GenericApp<AppProps, AppState> {
     /** Flip a remembered layout switch: state and localStorage always move together. */
     private toggle(key: 'autoScroll' | 'logOnRight' | 'hideLog' | 'hideList' | 'docContents'): void {
         const next = !this.state[key];
-        window.localStorage.setItem(`python.${key}`, String(next));
+        window.localStorage.setItem(`${ENGINE.storagePrefix}.${key}`, String(next));
         this.setState({ [key]: next } as unknown as Pick<AppState, typeof key>);
     }
 
@@ -489,7 +492,7 @@ export default class App extends GenericApp<AppProps, AppState> {
     private async formatScript(): Promise<void> {
         const { selected, formatting } = this.state;
         const engine = selected ? this.engineOf(selected) : '';
-        if (!engine || formatting) {
+        if (!ENGINE.format || !engine || formatting) {
             return;
         }
 
@@ -578,7 +581,7 @@ export default class App extends GenericApp<AppProps, AppState> {
     // -- data ---------------------------------------------------------------
 
     private async init(): Promise<void> {
-        const found = await this.socket.getAdapterInstances('python');
+        const found = await this.socket.getAdapterInstances(ENGINE.adapter);
         const instances = found.map(obj => obj._id.replace('system.adapter.', ''));
 
         const { scripts, folders } = await this.load();
@@ -745,7 +748,7 @@ export default class App extends GenericApp<AppProps, AppState> {
     private readonly onLog = (message: RawLog): void => {
         // One socket message can carry several records: what the host forwards is a chunk of the
         // process's stdout, not a single line. See log.ts for why `from` cannot do the filtering.
-        const parsed = parseLog(message, this.state.instances);
+        const parsed = ENGINE.parseLog(message, this.state.instances);
         if (!parsed.length) {
             return;
         }
@@ -801,6 +804,11 @@ ${entry.message}`,
      * so without a limit one stopped instance would keep the rest from ever being asked.
      */
     private async loadSecrets(instances: string[]): Promise<void> {
+        // An engine without a secrets store is never asked.
+        const setSecrets = ENGINE.setSecrets;
+        if (!setSecrets) {
+            return;
+        }
         for (const instance of instances) {
             try {
                 const answer = await Promise.race([
@@ -1079,7 +1087,7 @@ ${entry.message}`,
             return this.showError(I18n.t('That name has no usable characters.'));
         }
         if (!this.defaultInstance) {
-            return this.showError(I18n.t('There is no python instance to assign the script to.'));
+            return this.showError(engineText('noInstanceToAssign'));
         }
 
         const folder = this.currentFolder();
@@ -1344,7 +1352,7 @@ ${entry.message}`,
                         // /adapter/python/ -- without the prefix every adapter icon in the picker
                         // resolves against the tab's own path and renders as a broken image.
                         imagePrefix="../.."
-                        dialogName="pythonScriptState"
+                        dialogName={`${ENGINE.storagePrefix}ScriptState`}
                         title={I18n.t('Pick a state')}
                         // Whatever ID the caret was on, so the picker opens on it instead of at
                         // the root -- and its answer then replaces that ID rather than doubling it.
@@ -1373,22 +1381,24 @@ ${entry.message}`,
                         onClose={() => this.setState({ showCron: null })}
                         onOk={cron => {
                             this.setState({ showCron: null });
-                            // Five fields only: the engine's parser is a plain cron, no seconds.
+                            // No more fields than the engine's parser takes; seconds come first, so
+                            // they are what goes.
                             const fields = (cron || '').trim().split(/\s+/);
-                            const value = fields.slice(-5).join(' ');
+                            const value = fields.slice(-ENGINE.cron.maxFields).join(' ');
                             // An expression that was already there is corrected inside its own
-                            // quotes; a fresh one needs the decorator written around it.
+                            // quotes; a fresh one is written the way the engine schedules.
                             this.replaceRange(
                                 showCron.start,
                                 showCron.end,
-                                showCron.text ? `"${value}"` : `@schedule("${value}")\n`,
+                                showCron.text ? `"${value}"` : ENGINE.cron.snippet(value),
                             );
                         }}
                     />
                 ) : null}
 
-                {this.state.showDoc ? (
+                {this.state.showDoc && ENGINE.docs ? (
                     <DocDialog
+                        docs={ENGINE.docs}
                         showContents={this.state.docContents}
                         onToggleContents={() => this.toggle('docContents')}
                         onClose={() => this.setState({ showDoc: false })}
@@ -1975,23 +1985,28 @@ ${entry.message}`,
 
                     {/* Formatting needs the engine, because the formatter lives in its Python
                         environment -- so the button says that rather than doing nothing. The span
-                        is what lets a disabled button still carry its tooltip. */}
-                    <Tooltip
-                        slotProps={{ popper: { sx: { pointerEvents: 'none' } } }}
-                        title={
-                            instanceAlive ? I18n.t('Format the script (Shift+Alt+F)') : I18n.t('Instance is disabled')
-                        }
-                    >
-                        <span>
-                            <IconButton
-                                size="small"
-                                disabled={!instanceAlive || this.state.formatting}
-                                onClick={() => void this.formatScript()}
-                            >
-                                <IconFormat fontSize="small" />
-                            </IconButton>
-                        </span>
-                    </Tooltip>
+                        is what lets a disabled button still carry its tooltip. Hidden for an
+                        engine that has no formatter. */}
+                    {ENGINE.format ? (
+                        <Tooltip
+                            slotProps={{ popper: { sx: { pointerEvents: 'none' } } }}
+                            title={
+                                instanceAlive
+                                    ? I18n.t('Format the script (Shift+Alt+F)')
+                                    : I18n.t('Instance is disabled')
+                            }
+                        >
+                            <span>
+                                <IconButton
+                                    size="small"
+                                    disabled={!instanceAlive || this.state.formatting}
+                                    onClick={() => void this.formatScript()}
+                                >
+                                    <IconFormat fontSize="small" />
+                                </IconButton>
+                            </span>
+                        </Tooltip>
+                    ) : null}
 
                     <Tooltip
                         title={I18n.t('Insert object ID')}
@@ -2023,17 +2038,19 @@ ${entry.message}`,
                             <IconCron fontSize="small" />
                         </IconButton>
                     </Tooltip>
-                    <Tooltip
-                        title={I18n.t('Documentation')}
-                        slotProps={{ popper: { sx: { pointerEvents: 'none' } } }}
-                    >
-                        <IconButton
-                            size="small"
-                            onClick={() => this.setState({ showDoc: true })}
+                    {ENGINE.docs ? (
+                        <Tooltip
+                            title={I18n.t('Documentation')}
+                            slotProps={{ popper: { sx: { pointerEvents: 'none' } } }}
                         >
-                            <IconHelp fontSize="small" />
-                        </IconButton>
-                    </Tooltip>
+                            <IconButton
+                                size="small"
+                                onClick={() => this.setState({ showDoc: true })}
+                            >
+                                <IconHelp fontSize="small" />
+                            </IconButton>
+                        </Tooltip>
+                    ) : null}
                 </Toolbar>
 
                 <CodeEditor
@@ -2115,7 +2132,7 @@ ${entry.message}`,
                 onFilter={filter => {
                     // Remembered like the layout switches: a filter that resets on every reload is
                     // one the user has to set again every time they come back to the same problem.
-                    window.localStorage.setItem('python.logFilter', filter);
+                    window.localStorage.setItem(`${ENGINE.storagePrefix}.logFilter`, filter);
                     this.setState({ logFilter: filter });
                 }}
                 autoScroll={autoScroll}
@@ -2140,7 +2157,7 @@ ${entry.message}`,
                 onResizeFinished={(_pair, sizes) => {
                     const next = sizes as [number, number];
                     this.setState({ logSizes: next });
-                    window.localStorage.setItem('python.logSizes', JSON.stringify(next));
+                    window.localStorage.setItem(`${ENGINE.storagePrefix}.logSizes`, JSON.stringify(next));
                 }}
             >
                 {editor}
@@ -2191,18 +2208,18 @@ ${entry.message}`,
                             </Tooltip>
                             <Box
                                 component="img"
-                                src="./python.svg"
+                                src={`./${ENGINE.adapter}.svg`}
                                 alt=""
                                 sx={{ width: 24, height: 24 }}
                             />
-                            <Typography sx={{ fontWeight: 600 }}>{I18n.t('Python scripts')}</Typography>
+                            <Typography sx={{ fontWeight: 600 }}>{engineText('title')}</Typography>
                             <Box sx={{ flex: 1 }} />
                             {!this.state.instances.length ? (
                                 <Typography
                                     variant="caption"
                                     color="warning.main"
                                 >
-                                    {I18n.t('no python instance')}
+                                    {engineText('noInstance')}
                                 </Typography>
                             ) : null}
                         </Toolbar>
@@ -2222,7 +2239,10 @@ ${entry.message}`,
                                     onResizeFinished={(_pair, sizes) => {
                                         const next = sizes as [number, number];
                                         this.setState({ splitSizes: next });
-                                        window.localStorage.setItem('python.splitSizes', JSON.stringify(next));
+                                        window.localStorage.setItem(
+                                            `${ENGINE.storagePrefix}.splitSizes`,
+                                            JSON.stringify(next),
+                                        );
                                     }}
                                 >
                                     {this.renderSidebar(tree)}

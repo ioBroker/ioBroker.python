@@ -46,12 +46,10 @@
     "New folder": "Nueva carpeta",
     "New script": "Nuevo script",
     "New script in this folder": "Nuevo script en esta carpeta",
-    "No Python scripts yet. Use \"New\" to create one.": "Todavía no hay scripts de Python. Use \"Nuevo\" para crear uno.",
     "Only an empty folder can be deleted": "Solo se puede eliminar una carpeta vacía",
     "Open script": "Script abierto",
     "Pause script": "Pausar script",
     "Pick a state": "Seleccionar un estado",
-    "Python scripts": "Scripts de Python",
     "Redo": "Rehacer",
     "Rename, or move to another instance": "Renombrar o mover a otra instancia",
     "Restart script": "Reiniciar script",
@@ -69,9 +67,7 @@
     "Show script list": "Mostrar lista de scripts",
     "Stopped -- click to start": "Detenido — haga clic para iniciar",
     "That name has no usable characters.": "Ese nombre no contiene caracteres utilizables.",
-    "There is no python instance to assign the script to.": "No hay ninguna instancia de python a la que asignar el script.",
     "Undo": "Deshacer",
     "Which engine runs this script": "Qué motor ejecuta este script",
-    "no instance": "sin instancia",
-    "no python instance": "sin instancia de python"
+    "no instance": "sin instancia"
 }
