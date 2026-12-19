@@ -46,12 +46,10 @@
     "New folder": "Nieuwe map",
     "New script": "Nieuw script",
     "New script in this folder": "Nieuw script in deze map",
-    "No Python scripts yet. Use \"New\" to create one.": "Nog geen Python-scripts. Gebruik \"Nieuw\" om er een aan te maken.",
     "Only an empty folder can be deleted": "Alleen een lege map kan worden verwijderd",
     "Open script": "Geopend script",
     "Pause script": "Script pauzeren",
     "Pick a state": "Kies een state",
-    "Python scripts": "Python-scripts",
     "Redo": "Opnieuw",
     "Rename, or move to another instance": "Hernoemen of naar een andere instantie verplaatsen",
     "Restart script": "Script herstarten",
@@ -69,9 +67,7 @@
     "Show script list": "Scriptlijst tonen",
     "Stopped -- click to start": "Gestopt — klik om te starten",
     "That name has no usable characters.": "Die naam bevat geen bruikbare tekens.",
-    "There is no python instance to assign the script to.": "Er is geen python-instantie om het script aan toe te wijzen.",
     "Undo": "Ongedaan maken",
     "Which engine runs this script": "Welke engine dit script uitvoert",
-    "no instance": "geen instantie",
-    "no python instance": "geen python-instantie"
+    "no instance": "geen instantie"
 }

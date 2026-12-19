@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type PluginOption } from 'vite';
 import react from '@vitejs/plugin-react';
+
+/** The adapter this tab belongs to: admin serves the tab and its icon from /adapter/<name>/. */
+const ADAPTER: string = JSON.parse(readFileSync(new URL('../io-package.json', import.meta.url), 'utf8')).common.name;
 
 /**
  * Serve the tab at `/` while developing.
@@ -53,7 +57,10 @@ export default defineConfig({
             // The tab's own files come from /adapter/python/ in admin. Only the icon is read from
             // there at runtime, and it is a source file in admin/ -- putting a copy in `public/`
             // would have the build overwrite the original with a stale duplicate.
-            '/python.svg': { target: 'http://localhost:8081', rewrite: () => '/adapter/python/python.svg' },
+            [`/${ADAPTER}.svg`]: {
+                target: 'http://localhost:8081',
+                rewrite: () => `/adapter/${ADAPTER}/${ADAPTER}.svg`,
+            },
             '/_socket': 'http://localhost:8081',
             '/lib': 'http://localhost:8081',
             '/adapter': 'http://localhost:8081',

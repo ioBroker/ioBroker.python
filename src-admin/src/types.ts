@@ -1,20 +1,117 @@
+import { I18n } from '@iobroker/gui-components';
+
+import { ENGINE } from './engine';
+
 /** What `common.engineType` must say for a script to belong to this engine. */
-export const ENGINE_TYPE = 'Python/py';
+export const ENGINE_TYPE = ENGINE.engineType;
 
-/** Python scripts live in their own branch; `script.js.*` belongs to the javascript adapter. */
-export const PREFIX = 'script.py.';
+/** The engine's scripts live in their own branch; `script.js.*` belongs to the javascript adapter. */
+export const PREFIX = ENGINE.prefix;
 
-export const TEMPLATE = `# A Python logic script.
-# on, schedule, set_state, get_state, send_to, log, on_stop and SECRETS are
-# provided -- there is nothing to import.
-#
-# The handler receives one event object: id, state, old_state, name,
-# channel_name, device_name, enum_names, common, native.
+export const TEMPLATE = ENGINE.template;
 
-@on("system.adapter.admin.0.alive")
-def react(event):
-    log.info(f"{event.id} is now {event.state.val}")
-`;
+/** A text that names the engine, per language; `en` is the fallback. */
+export type EngineText = { en: string } & Partial<Record<ioBroker.Languages, string>>;
+
+/** One of the texts that name the engine, in the UI language. */
+export function engineText(key: keyof EngineConfig['texts']): string {
+    const text = ENGINE.texts[key];
+    return text[I18n.getLanguage()] || text.en;
+}
+
+/** One credential of the central store, as the engine reports it: names only, never a value. */
+export interface SecretInfo {
+    name: string;
+    fields: string[];
+}
+
+/** One problem, as the engine reports it. */
+export interface Problem {
+    message: string;
+    line: number;
+    column: number;
+    endLine: number;
+    endColumn: number;
+    code: string;
+    severity: string;
+}
+
+/** A log message as the socket delivers it. */
+export interface RawLog {
+    message: string;
+    from: string;
+    ts: number;
+    severity: string;
+}
+
+/** A log entry before the pane gives it its id. */
+export type ParsedLog = Omit<LogLine, 'id'> & {
+    /**
+     * The line carried no record header, so it belongs to whatever came before it.
+     *
+     * Traceback frames are the reason. The engine writes an error and its traceback as one record,
+     * but the host forwards the process's stdout line by line -- each frame arrives as its own
+     * socket message, with its own `host.<name> system.adapter.<instance>` prefix and none of the
+     * header that says which script and which level. Taken at face value they become separate
+     * entries belonging to no script, which is how "handler 'react' raised:" ended up on screen
+     * with nothing under it.
+     */
+    continuation?: boolean;
+};
+
+/**
+ * Everything that makes this tab the editor of one particular script engine.
+ *
+ * The values live in `engine.ts` and nowhere else, so another engine (an adapter that answers the
+ * same `listScripts`, `checkScript` ... messages) reuses the tab by replacing that one file.
+ * The optional members are capabilities: an engine that does not offer one has the matching
+ * button or feature hidden.
+ */
+export interface EngineConfig {
+    /** The adapter name: instances, alive flags and the icon (`./<adapter>.svg`) derive from it. */
+    adapter: string;
+    /** What `common.engineType` must say for a script to belong to this engine. */
+    engineType: string;
+    /** The object branch the scripts live in, with its trailing dot, e.g. `script.py.`. */
+    prefix: string;
+    /** Prefix of every key the tab keeps in localStorage, e.g. `python` -> `python.session`. */
+    storagePrefix: string;
+    /** Monaco language id. */
+    language: string;
+    /** File extension of the editor models' URIs; nothing resolves them. */
+    extension: string;
+    /** Indentation the editor inserts. */
+    tabSize: number;
+    /** Register the grammar and completions with Monaco. Called once, before the first editor. */
+    registerLanguage: () => void;
+    /** Source of a new script. */
+    template: string;
+    /** How a schedule from the cron dialog is written into a script. */
+    cron: {
+        /** Most fields the engine's parser takes; extra leading fields (seconds) are dropped. */
+        maxFields: number;
+        /** A schedule written where the caret is not already inside one. */
+        snippet: (expression: string) => string;
+    };
+    /** Turn a socket log message into entries; empty when it belongs to none of `instances`. */
+    parseLog: (raw: RawLog, instances: string[]) => ParsedLog[];
+    /** The texts that name the engine. */
+    texts: {
+        title: EngineText;
+        noScripts: EngineText;
+        noInstance: EngineText;
+        noInstanceToAssign: EngineText;
+    };
+    /** The engine answers `formatScript`; without it the format button is hidden. */
+    format?: boolean;
+    /**
+     * The engine answers `getSecrets`, and the editor offers what it reports through this
+     * function. Without it the engine is never asked.
+     */
+    setSecrets?: (secrets: SecretInfo[]) => void;
+    /** The help, as Markdown per language (`en` is the fallback). Without it the help button is hidden. */
+    docs?: EngineText;
+}
 
 /**
  * A script object as this adapter uses it.

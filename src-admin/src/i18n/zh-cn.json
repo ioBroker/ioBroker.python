@@ -46,12 +46,10 @@
     "New folder": "新建文件夹",
     "New script": "新建脚本",
     "New script in this folder": "在此文件夹中新建脚本",
-    "No Python scripts yet. Use \"New\" to create one.": "还没有 Python 脚本。使用\"新建\"创建一个。",
     "Only an empty folder can be deleted": "只能删除空文件夹",
     "Open script": "已打开的脚本",
     "Pause script": "暂停脚本",
     "Pick a state": "选择状态",
-    "Python scripts": "Python 脚本",
     "Redo": "重做",
     "Rename, or move to another instance": "重命名或移至其他实例",
     "Restart script": "重启脚本",
@@ -69,9 +67,7 @@
     "Show script list": "显示脚本列表",
     "Stopped -- click to start": "已停止 — 点击启动",
     "That name has no usable characters.": "该名称不含可用字符。",
-    "There is no python instance to assign the script to.": "没有可分配该脚本的 python 实例。",
     "Undo": "撤销",
     "Which engine runs this script": "运行此脚本的引擎",
-    "no instance": "无实例",
-    "no python instance": "无 python 实例"
+    "no instance": "无实例"
 }

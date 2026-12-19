@@ -11,7 +11,7 @@ import {
 } from '@mui/icons-material';
 import { I18n } from '@iobroker/gui-components';
 
-import type { LogLine } from '../types';
+import { PREFIX, type LogLine } from '../types';
 
 /** Width of the vertical control strip, as in the javascript adapter. */
 const TOOLBOX_WIDTH = 34;
@@ -62,7 +62,7 @@ export const FOLLOW = ' current';
  * @param id full script id, e.g. `script.py.rooms.lights`
  */
 function shortId(id: string): string {
-    return id.replace(/^script\.py\./, '');
+    return id.startsWith(PREFIX) ? id.substring(PREFIX.length) : id;
 }
 
 interface LogPaneProps {

@@ -14,7 +14,7 @@
  * So each chunk is taken apart again -- one entry per record, each with the level and the time the
  * Python process actually wrote, and continuation lines kept with the record they belong to.
  */
-import type { LogLine } from './types';
+import type { ParsedLog, RawLog } from './types';
 
 /** A record as `_Log`'s formatter writes it: `2026-09-05 12:39:48,660 ERROR python.0 <text>`. */
 const RECORD = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}),(\d{3}) ([A-Z]+)\s+(\S+) ?(.*)$/;
@@ -37,29 +37,6 @@ const SEVERITY: Record<string, string> = {
     ERROR: 'error',
     CRITICAL: 'error',
     FATAL: 'error',
-};
-
-/** A log message as the socket delivers it. */
-export interface RawLog {
-    message: string;
-    from: string;
-    ts: number;
-    severity: string;
-}
-
-/** A log entry before the pane gives it its id. */
-export type ParsedLog = Omit<LogLine, 'id'> & {
-    /**
-     * The line carried no record header, so it belongs to whatever came before it.
-     *
-     * Traceback frames are the reason. The engine writes an error and its traceback as one record,
-     * but the host forwards the process's stdout line by line -- each frame arrives as its own
-     * socket message, with its own `host.<name> system.adapter.<instance>` prefix and none of the
-     * header that says which script and which level. Taken at face value they become separate
-     * entries belonging to no script, which is how "handler 'react' raised:" ended up on screen
-     * with nothing under it.
-     */
-    continuation?: boolean;
 };
 
 function escapeRegExp(text: string): string {

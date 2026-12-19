@@ -46,12 +46,10 @@
     "New folder": "Новая папка",
     "New script": "Новый скрипт",
     "New script in this folder": "Новый скрипт в этой папке",
-    "No Python scripts yet. Use \"New\" to create one.": "Скриптов Python пока нет. Нажмите «Создать».",
     "Only an empty folder can be deleted": "Удалить можно только пустую папку",
     "Open script": "Открытый скрипт",
     "Pause script": "Остановить скрипт",
     "Pick a state": "Выбрать состояние",
-    "Python scripts": "Скрипты Python",
     "Redo": "Повторить",
     "Rename, or move to another instance": "Переименовать или передать другому экземпляру",
     "Restart script": "Перезапустить скрипт",
@@ -69,9 +67,7 @@
     "Show script list": "Показать список скриптов",
     "Stopped -- click to start": "Остановлен — нажмите, чтобы запустить",
     "That name has no usable characters.": "В имени нет допустимых символов.",
-    "There is no python instance to assign the script to.": "Нет экземпляра python, которому можно назначить скрипт.",
     "Undo": "Отменить",
     "Which engine runs this script": "Какой движок выполняет этот скрипт",
-    "no instance": "нет экземпляра",
-    "no python instance": "нет экземпляра python"
+    "no instance": "нет экземпляра"
 }
