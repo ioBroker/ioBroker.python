@@ -374,7 +374,7 @@ Honest list, in the order I would tackle it:
 	Placeholder for the next version (at the beginning of the line):
 	### **WORK IN PROGRESS**
 -->
-### **WORK IN PROGRESS**
+### 0.0.11 (2026-12-20)
 * (@GermanBluefox) Requires Python SDK 0.12.0, which creates the objects of `instanceObjects` on every start, as a JavaScript adapter does. The update to 0.0.10 alone did not create the channel `info` in an existing instance, because js-controller creates these objects only when an instance is added; now every instance gets it. py-controller rebuilds the environment once
 * (@AlanSRU) The script editor tab keeps everything that is specific to Python in one config, so another script engine can reuse the tab by replacing one file
 
