@@ -376,6 +376,7 @@ Honest list, in the order I would tackle it:
 -->
 ### **WORK IN PROGRESS**
 * (@GermanBluefox) Requires Python SDK 0.12.0, which creates the objects of `instanceObjects` on every start, as a JavaScript adapter does. The update to 0.0.10 alone did not create the channel `info` in an existing instance, because js-controller creates these objects only when an instance is added; now every instance gets it. py-controller rebuilds the environment once
+* (@AlanSRU) The script editor tab keeps everything that is specific to Python in one config, so another script engine can reuse the tab by replacing one file
 
 ### 0.0.10 (2026-12-16)
 * (@GermanBluefox) The instance gets the channel `info`, the parent object of `info.connection`, which was missing
