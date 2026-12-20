@@ -32,9 +32,10 @@ license = { text = "MIT" }
 # A floor, not a preference: the engine uses get_object_list(), terminate() and the exit-code
 # contract, none of which exist in 0.5.0 -- declaring an older version let an installation build an
 # environment the adapter then crashed against on startup. Raised with each release this adapter is
-# tested against, most recently to 0.11.0, which is the one that brings decryption with it; the SDK
-# is pre-1.0, so an installation mixing an older one is not something anybody has checked.
-dependencies = ["iobroker>=0.11.0", "ruff>=0.6"]
+# tested against, most recently to 0.12.0, the first that creates the objects of `instanceObjects`
+# on every start; before it, an instance older than 0.0.10 never got the channel `info`. The SDK is
+# pre-1.0, so an installation mixing an older one is not something anybody has checked.
+dependencies = ["iobroker>=0.12.0", "ruff>=0.6"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.23"]
