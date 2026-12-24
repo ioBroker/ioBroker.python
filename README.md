@@ -374,7 +374,7 @@ Honest list, in the order I would tackle it:
 	Placeholder for the next version (at the beginning of the line):
 	### **WORK IN PROGRESS**
 -->
-### **WORK IN PROGRESS**
+### 0.0.12 (2026-12-24)
 * (@AlanSRU) Editor tab: a name with dots can no longer put a script inside another script, or a script above other scripts, and the folders it implies are created. A folder and a script with the same id, created before this check, are listed apart and no longer share the highlight. Applies to new script, new folder, rename and move (#27)
 
 ### 0.0.11 (2026-12-20)

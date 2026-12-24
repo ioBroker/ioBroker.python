@@ -1,7 +1,7 @@
 {
   "common": {
     "name": "python",
-    "version": "0.0.11",
+    "version": "0.0.12",
     "titleLang": {
       "en": "Python",
       "de": "Python",
@@ -65,6 +65,19 @@
       "license": "MIT"
     },
     "news": {
+      "0.0.12": {
+        "en": "Editor tab: a name with dots can no longer put a script inside another script, or a script above other scripts, and the folders it implies are created. A folder and a script with the same id, created before this check, are listed apart and no longer share the highlight. Applies to new script, new folder, rename and move (#27)",
+        "de": "Reiter Editor: Ein Name mit Punkten kann kein Skript mehr in ein Skript oder ein Skript über einem anderen setzen, und die Ordner werden erstellt. Ein Ordner und ein Skript mit derselben ID, vor der Prüfung erstellt, sind getrennt und markieren nicht mehr. Gilt für neues Skript, Ordner, Umbenennen und Verschieben (#27)",
+        "ru": "Вкладка «Редактор»: имя с точками больше не может помещать сценарий в другой сценарий или сценарий выше других сценариев, и соответствующие папки создаются. Папка и скрипт с одинаковым идентификатором, созданные до этой проверки, перечислены отдельно и больше не выделяются. Относится к новому скрипту, новой папке, переименованию и перемещению (#27)",
+        "pt": "Aba Editor: um nome com pontos não pode mais colocar um script em outro script, ou acima de outros scripts, e as pastas nele contidas são criadas. Uma pasta e um script com o mesmo id, criados antes dessa verificação, são separados e não são mais realçados. Aplica-se a novo script, pasta, renomeia e move (#27)",
+        "nl": "Tabblad Editor: een naam met punten kan niet langer een script in een ander script plaatsen, of een script boven andere scripts, en de mappen die dat impliceert, worden aangemaakt. Een map en een script met dezelfde id, die vóór deze controle zijn aangemaakt, worden apart vermeld en hebben niet langer de markering. Is van toepassing op nieuw script, nieuwe map, hernoemen en verplaatsen (#27)",
+        "fr": "Onglet Editeur : un nom marqué de points ne permet plus de placer un script dans un autre script, et les dossiers qu'il implique sont créés. Un dossier et un script portant le même identifiant, créés avant cette vérification, sont listés séparément et ne sont plus surlignés. S'applique à un nouveau script, un dossier, un nom (#27)",
+        "it": "Scheda editor: un nome con punti non può più inserire uno script in un altro script, e le cartelle che ne derivano vengono create. Una cartella e uno script con lo stesso ID, creati prima di questo controllo, sono separati e non più evidenziati. Nuovo script, nuova cartella, rinomina e sposta (#27)",
+        "es": "Pestaña del editor: un nombre con puntos ya no puede poner un guion dentro de otro guion o un guion encima de otros guiones y se crean las carpetas que implica. Una carpeta y un guion con el mismo ID, creados antes de esta comprobación, aparecen separados y ya no comparten lo subrayado. Se aplica al nuevo guion, nueva carpeta, renombra y mueve (#27)",
+        "pl": "Karta Edytor: nazwa z kropkami nie może już umieszczać skryptu wewnątrz innego skryptu lub skryptu nad innymi skryptami, a foldery, które sugeruje, są tworzone. Folder i skrypt z tym samym identyfikatorem, utworzone przed tym sprawdzeniem, są wymienione oddzielnie i nie udostępniają już wyróżnienia. Dotyczy nowego skryptu, nowego folderu, zmiany nazwy i przenoszenia (#27)",
+        "uk": "Вкладка редактора: ім'я з крапками більше не може розміщувати скрипт у інший скрипт або сценарій вище інших скриптів, і папки, які він передбачає, створюються. Папка і скрипт з однаковим ідентифікатором, створені перед цією перевіркою, перераховані окремо і більше не мають спільного використання виділення. Застосовується до нового сценарію, нової папки, перейменування та переміщення (#27)",
+        "zh-cn": "编辑器选项卡：带点的名称不能再将脚本放在另一个脚本中，也不能将脚本置于其他脚本之上，它所暗示的文件夹将被创建。在此检查之前创建的文件夹和具有相同 ID 的脚本将分开列出，不再共享重点。适用于新脚本、新文件夹、重命名和移动 (#27)"
+      },
       "0.0.11": {
         "en": "Requires Python SDK 0.12.0, which creates the objects of `instanceObjects` on every start, as a JavaScript adapter does. The update to 0.0.10 alone did not create the channel `info` in an existing instance, because js-controller creates these objects only when an instance is added; now every instance gets it. py-controller rebuilds the environment once\nThe script editor tab keeps everything that is specific to Python in one config, so another script engine can reuse the tab by replacing one file",
         "de": "Benötigt Python SDK 0.12.0, das bei jedem Start Objekte von `InstanceObjects` erzeugt, wie ein JavaScript-Adapter. Das Update auf 0.0.10 allein hat den Kanal `info` nicht in einer bestehenden Instanz erstellt, weil js-controller diese Objekte nur erstellt, wenn eine Instanz hinzugefügt wird; jetzt bekommt sie jede. py-controller baut die Umgebung einmal um\nDer Skript-Editor fasst alles Python-spezifische in einer Konfiguration, sodass eine andere Script-Engine eine Datei ersetzen kann",
@@ -142,19 +155,6 @@
         "pl": "Przebudowana karta edytora skryptów: panel logów, drzewo skryptów i okno dokumentacji",
         "uk": "Перероблено вкладку редактора скриптів: панель журналу, дерево скриптів і діалог документації",
         "zh-cn": "重新设计了脚本编辑器选项卡：日志窗格、脚本树和文档对话框"
-      },
-      "0.0.2": {
-        "en": "Added prettier",
-        "de": "Prettier hinzugefügt",
-        "ru": "Добавлен prettier",
-        "pt": "Adicionado o prettier",
-        "nl": "Prettier toegevoegd",
-        "fr": "Ajout de prettier",
-        "it": "Aggiunto prettier",
-        "es": "Se añadió prettier",
-        "pl": "Dodano prettier",
-        "uk": "Додано prettier",
-        "zh-cn": "添加了 prettier"
       }
     },
     "dependencies": [
