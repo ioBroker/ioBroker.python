@@ -1,4 +1,5 @@
 {
+    "\"%s\" is a script, not a folder.": "\"%s\" is een script, geen map.",
     "%s already exists there": "%s bestaat daar al",
     "%s has changes that were never saved. Closing the tab throws them away.": "%s heeft wijzigingen die nooit zijn opgeslagen. Als u het tabblad sluit, gaan ze verloren.",
     "%s instances": "%s instanties",
@@ -67,6 +68,7 @@
     "Show script list": "Scriptlijst tonen",
     "Stopped -- click to start": "Gestopt — klik om te starten",
     "That name has no usable characters.": "Die naam bevat geen bruikbare tekens.",
+    "There are scripts below that name.": "Er staan scripts onder die naam.",
     "Undo": "Ongedaan maken",
     "Which engine runs this script": "Welke engine dit script uitvoert",
     "no instance": "geen instantie"

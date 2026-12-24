@@ -1,4 +1,5 @@
 {
+    "\"%s\" is a script, not a folder.": "\"%s\" es un script, no una carpeta.",
     "%s already exists there": "%s ya existe allí",
     "%s has changes that were never saved. Closing the tab throws them away.": "%s tiene cambios que nunca se guardaron. Al cerrar la pestaña se perderán.",
     "%s instances": "%s instancias",
@@ -67,6 +68,7 @@
     "Show script list": "Mostrar lista de scripts",
     "Stopped -- click to start": "Detenido — haga clic para iniciar",
     "That name has no usable characters.": "Ese nombre no contiene caracteres utilizables.",
+    "There are scripts below that name.": "Hay scripts debajo de ese nombre.",
     "Undo": "Deshacer",
     "Which engine runs this script": "Qué motor ejecuta este script",
     "no instance": "sin instancia"

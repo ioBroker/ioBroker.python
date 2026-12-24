@@ -1,4 +1,5 @@
 {
+    "\"%s\" is a script, not a folder.": "“%s”是脚本，不是文件夹。",
     "%s already exists there": "%s 在该位置已存在",
     "%s has changes that were never saved. Closing the tab throws them away.": "%s 有从未保存的更改。关闭选项卡将丢弃这些更改。",
     "%s instances": "%s 个实例",
@@ -67,6 +68,7 @@
     "Show script list": "显示脚本列表",
     "Stopped -- click to start": "已停止 — 点击启动",
     "That name has no usable characters.": "该名称不含可用字符。",
+    "There are scripts below that name.": "该名称下已有脚本。",
     "Undo": "撤销",
     "Which engine runs this script": "运行此脚本的引擎",
     "no instance": "无实例"
