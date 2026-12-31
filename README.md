@@ -333,6 +333,10 @@ How the two modes with a process work:
 - **The external interpreter needs nothing installed.** The child side
   ([`worker.py`](python/iobpython/worker.py)) uses only the standard library and runs on Python 3.10 or
   newer.
+- **An external script has a `__file__`**, `<name>.py` in its working directory, so `Path(__file__).parent`
+  finds the files beside the program. The file itself does not exist, the source is in the object. A
+  program that is read again from its file has to be one: keep it on the disk and start it with `runpy`,
+  for example if its own functions run in `multiprocessing` with `spawn`.
 - **The body runs in the main thread, the event loop in a second one.** A body may loop forever and read
   with `get_state("...").result()`. Handlers become active when the body is through.
 - **The process ends when nothing is left to wait for**, that is when the body is through and no trigger,
@@ -417,6 +421,9 @@ Honest list, in the order I would tackle it:
 	Placeholder for the next version (at the beginning of the line):
 	### **WORK IN PROGRESS**
 -->
+### **WORK IN PROGRESS**
+* (@GermanBluefox) An external script has a `__file__`: `<name>.py` in its working directory, so that `Path(__file__).parent` finds the files beside the program
+
 ### 0.0.13 (2026-12-31)
 * (@GermanBluefox) A script can run in a process of its own (for long calculations and blocking code) or in an external Python with its own interpreter, packages, working directory and environment variables. The choice is made in the settings of the script; without it everything stays as it was
 * (@GermanBluefox) Editor tab: the reason why a script does not run is shown above the editor, for example `NameError: name 'x' is not defined (line 3)`. Scripts with their own process show PID and, on Linux, memory, and are marked in the list

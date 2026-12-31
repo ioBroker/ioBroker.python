@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import multiprocessing
 import os
 import subprocess
 import sys
@@ -21,6 +22,7 @@ from iobroker.types import State
 from iobpython import process as process_module
 from iobpython.event import Event, ObjectTree
 from iobpython.process import Execution, ExecutionError, ProcessScript, check_interpreter
+from iobpython.script import Script
 from iobpython.secrets import Credential, SecretsStore
 
 #: Plenty for an interpreter to come up, even on a busy CI runner.
@@ -587,6 +589,54 @@ class TestExternal:
         no_sdk, standard, prefix = run.host.value("result")
         assert no_sdk and standard
         assert os.path.samefile(prefix, tmp_path / "own")
+
+    async def test_it_finds_the_files_beside_it(self, run, tmp_path) -> None:
+        (tmp_path / "page.html").write_text("hello", encoding="utf-8")
+
+        script = await run.ended(
+            """
+            from pathlib import Path
+
+            here = Path(__file__)
+            set_state("result", [here.name, here.is_absolute(), (here.parent / "page.html").read_text()])
+            """,
+            mode="external",
+            cwd=str(tmp_path),
+        )
+
+        assert script.state == "finished", script.error
+        assert run.host.value("result") == ["own.py", True, "hello"]
+
+    def test_its_name_does_not_lead_out_of_the_directory(self, tmp_path, monkeypatch) -> None:
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setitem(sys.modules, "__main__", sys.modules["__main__"])
+
+        Script("script.py.C:/up\\down", "", _Host(), main=True).load()
+
+        assert sys.modules["__main__"].__file__ == os.path.join(os.getcwd(), "C__up_down.py")
+
+    @pytest.mark.parametrize("method", ["spawn", "forkserver"])
+    async def test_a_library_may_start_worker_processes(self, run, tmp_path, method) -> None:
+        # Both ways of starting one read the main program again from `__file__`, and there is no
+        # such file.
+        if method not in multiprocessing.get_all_start_methods():
+            pytest.skip(f"no {method} on this system")
+
+        script = await run.ended(
+            f"""
+            import math, multiprocessing
+            from concurrent.futures import ProcessPoolExecutor
+
+            if __name__ == "__main__":
+                with ProcessPoolExecutor(1, multiprocessing.get_context("{method}")) as pool:
+                    set_state("result", pool.submit(math.factorial, 5).result())
+            """,
+            mode="external",
+            cwd=str(tmp_path),
+        )
+
+        assert script.state == "finished", script.error
+        assert run.host.value("result") == 120
 
     async def test_a_missing_interpreter_is_said_plainly(self, run) -> None:
         script = await run.ended("pass", mode="external", interpreter="/no/such/python")
