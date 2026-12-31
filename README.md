@@ -417,7 +417,7 @@ Honest list, in the order I would tackle it:
 	Placeholder for the next version (at the beginning of the line):
 	### **WORK IN PROGRESS**
 -->
-### **WORK IN PROGRESS**
+### 0.0.13 (2026-12-31)
 * (@GermanBluefox) A script can run in a process of its own (for long calculations and blocking code) or in an external Python with its own interpreter, packages, working directory and environment variables. The choice is made in the settings of the script; without it everything stays as it was
 * (@GermanBluefox) Editor tab: the reason why a script does not run is shown above the editor, for example `NameError: name 'x' is not defined (line 3)`. Scripts with their own process show PID and, on Linux, memory, and are marked in the list
 * (@GermanBluefox) Editor tab: the search looks into the sources as well as at the names
