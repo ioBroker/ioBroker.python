@@ -1,7 +1,7 @@
 {
   "common": {
     "name": "python",
-    "version": "0.0.13",
+    "version": "0.1.0",
     "titleLang": {
       "en": "Python",
       "de": "Python",
@@ -155,19 +155,6 @@
         "pl": "Wymaga js-controller 8.0.0, pierwszego wydania uruchamiającego adaptery Pythona i py-controller 0.1.2. Administrator 7.6.20 jest również zadeklarowany.\nPrzynosi zmiany 0.0.7, które nigdy nie osiągnęły npm, ponieważ jego wydanie zostało zatrzymane w CI: centralne poświadczenia są dostępne w skryptach jako `SECRETS` (na przykład `Secrets.CameraPassword.key`), z ukończeniem w edytorze i w interfejsie API. Wymaga Pythona SDK 0.11.0; py-controller raz odbudowuje środowisko.\nZaktualizowano zależności administratora, w tym poprawkę DomPurify dostarczaną z edytorem\nUstawienia instancji układają się poprawnie na każdym rozmiarze ekranu, a ustawienia pakietu Python są tłumaczone",
         "uk": "Потрібен js-контролер 8.0.0, перший випуск, який запускає адаптери Python, і py-контролер 0.1.2. Адміністратор 7.6.20 також оголошено.\nПриносить зміни 0.0.7, які ніколи не досягли npm, оскільки його випуск зупинився в CI: центральні облікові дані доступні в скриптах як `SECRETS` (наприклад `Secrets.cameraPassword.KEY`), з завершенням у редакторі та в закладці API. Потрібен Python SDK 0.11.0; py-контролер перебудує середовище один раз.\nОновлено залежності адміністратора, серед них виправлення DOMPurify, яке постачається з редактором\nНалаштування екземпляра належним чином розміщені на кожному розмірі екрана, а налаштування пакета Python перекладаються",
         "zh-cn": "需要启动 Python 适配器的第一个版本 js-controller 8.0.0 和 py-controller 0.1.2。管理员 7.6.20 也已发布。\n带来了 0.0.7 的变化，该变更因在 CI 中停止发布而从未上线：中心凭证在脚本中以 “SECRETS”（例如 “secrets.cameraPassword.key”）的形式提供，并在编辑器和 API 存根中完成。需要 Python SDK 0.11.0；py-controller 只需要重建一次环境。\n更新了管理员依赖关系，其中包括编辑器自带的 domPurify 修复程序\n实例设置在每种屏幕尺寸上都能正确布局，并且 Python 包设置已转换"
-      },
-      "0.0.6": {
-        "en": "Better logging. Requires Python SDK 0.10.0, the release that checks user permissions; py-controller rebuilds an existing environment once.",
-        "de": "Verbessertes Logging. Erfordert Python SDK 0.10.0, das Benutzerberechtigungen prüft; py-controller baut eine bestehende Umgebung einmal neu auf.",
-        "ru": "Улучшено журналирование. Требуется Python SDK 0.10.0, проверяющий права пользователей; py-controller один раз пересоздаёт существующее окружение.",
-        "pt": "Registro aprimorado. Requer o Python SDK 0.10.0, a versão que verifica as permissões de usuário; o py-controller reconstrói uma vez o ambiente existente.",
-        "nl": "Betere logging. Vereist Python SDK 0.10.0, de versie die gebruikersrechten controleert; py-controller bouwt een bestaande omgeving eenmalig opnieuw op.",
-        "fr": "Journalisation améliorée. Nécessite le SDK Python 0.10.0, la version qui vérifie les droits des utilisateurs ; py-controller reconstruit une fois l'environnement existant.",
-        "it": "Logging migliorato. Richiede Python SDK 0.10.0, la versione che verifica i permessi degli utenti; py-controller ricostruisce una volta l'ambiente esistente.",
-        "es": "Registro mejorado. Requiere Python SDK 0.10.0, la versión que comprueba los permisos de usuario; py-controller reconstruye una vez el entorno existente.",
-        "pl": "Lepsze logowanie. Wymaga Python SDK 0.10.0, wersji sprawdzającej uprawnienia użytkowników; py-controller jednorazowo przebudowuje istniejące środowisko.",
-        "uk": "Покращено журналювання. Потрібен Python SDK 0.10.0, який перевіряє права користувачів; py-controller один раз перебудовує наявне середовище.",
-        "zh-cn": "改进了日志记录。需要 Python SDK 0.10.0（会检查用户权限的版本）；py-controller 会重建一次现有环境。"
       }
     },
     "dependencies": [

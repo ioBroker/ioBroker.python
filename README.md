@@ -421,7 +421,7 @@ Honest list, in the order I would tackle it:
 	Placeholder for the next version (at the beginning of the line):
 	### **WORK IN PROGRESS**
 -->
-### **WORK IN PROGRESS**
+### 0.1.0 (2026-12-31)
 * (@GermanBluefox) An external script has a `__file__`: `<name>.py` in its working directory, so that `Path(__file__).parent` finds the files beside the program
 
 ### 0.0.13 (2026-12-31)
