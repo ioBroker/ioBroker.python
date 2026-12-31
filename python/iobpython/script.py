@@ -24,14 +24,26 @@ from __future__ import annotations
 import asyncio
 import builtins
 import inspect
+import linecache
 import re
 import sys
+import time
 import traceback
+import types
 from typing import Any, Awaitable, Callable
 
 from .selectors import SelectorError, build_predicate
 
-__all__ = ["Script", "compile_pattern", "log_tag"]
+__all__ = ["Script", "ScriptStopped", "compile_ids", "compile_pattern", "format_error", "log_tag"]
+
+
+class ScriptStopped(BaseException):
+    """Raised inside a script that was stopped while its body was still running.
+
+    Not an :class:`Exception`, for the reason `KeyboardInterrupt` is not one: a loop around
+    ``try: ... except Exception: log.error(...)`` is common in exactly the scripts this is meant to
+    end, and must not swallow it.
+    """
 
 
 def log_tag(script_id: str) -> str:
@@ -44,6 +56,35 @@ def log_tag(script_id: str) -> str:
     script must not be filed under it.
     """
     return f"[{script_id}]"
+
+
+def format_error(error: BaseException, filename: str) -> tuple[str, str]:
+    """What went wrong in a script: the traceback for the log, and one line for a status.
+
+    The frames above the script are the engine's and tell its author nothing, so the traceback
+    begins in the script -- unless the script does not appear in it at all, in which case everything
+    is worth seeing.
+
+    :param error: the exception
+    :param filename: the name the script was compiled under
+    """
+    frames = error.__traceback__
+    while frames is not None and frames.tb_frame.f_code.co_filename != filename:
+        frames = frames.tb_next
+
+    if isinstance(error, SyntaxError) and error.filename == filename:
+        text = "".join(traceback.format_exception_only(type(error), error))
+        return text.rstrip(), f"{type(error).__name__}: {error.msg} (line {error.lineno})"
+
+    text = "".join(traceback.format_exception(type(error), error, frames or error.__traceback__))
+    line = None
+    while frames is not None:
+        if frames.tb_frame.f_code.co_filename == filename:
+            line = frames.tb_lineno
+        frames = frames.tb_next
+
+    short = "".join(traceback.format_exception_only(type(error), error)).strip().splitlines()[-1]
+    return text.rstrip(), f"{short} (line {line})" if line else short
 
 
 def _takes_the_event(handler: Callable[..., Any]) -> bool:
@@ -73,7 +114,7 @@ def compile_pattern(pattern: str) -> re.Pattern[str]:
     return re.compile("^" + ".*".join(re.escape(part) for part in pattern.split("*")) + "$")
 
 
-def _compile_id(pattern: str | re.Pattern[str] | list[str]) -> tuple[set[str], Callable[[str], bool]]:
+def compile_ids(pattern: str | re.Pattern[str] | list[str]) -> tuple[set[str], Callable[[str], bool]]:
     """What to subscribe to, and how to recognise a matching id.
 
     The two are not the same thing. A wildcard id is both -- it says what to ask the database for
@@ -100,17 +141,38 @@ def _compile_id(pattern: str | re.Pattern[str] | list[str]) -> tuple[set[str], C
 class Script:
     """A single logic script, compiled from a ``script.*`` object's ``common.source``."""
 
-    def __init__(self, id: str, source: str, host: Any) -> None:
+    def __init__(self, id: str, source: str, host: Any, *, main: bool = False) -> None:
+        """
+        :param id: the script's object id
+        :param source: its Python source
+        :param host: what the script's API is built on: the engine, or its stand-in in a process
+        :param main: run it as a program, with ``__name__`` being ``"__main__"``
+        """
         self.id = id
         self.name = id.split(".")[-1]
         self.source = source
+        #: The name the source is compiled under, and so the one a traceback shows.
+        self.filename = f"<{id}>"
+        # The whole id: the module is registered under this name, and two folders may each hold a
+        # script called the same. Without the dots, which would make `pickle` look for a package.
+        self._module = "__main__" if main else id.replace(".", "_")
         self._host = host
+        #: Set by :meth:`stop`. A body that is still running in its thread cannot be ended from
+        #: outside; it ends itself, at its next call into the API.
+        self._stopped = False
 
         #: Filled while the script body runs, applied by the host afterwards.
         self.patterns: set[str] = set()
+        #: What `on()` was given, id by id: a pattern with ``*`` or a compiled regular expression.
+        self.sources: list[str | re.Pattern[str]] = []
         #: (id matcher, extra condition or None, handler); the handler gets the event, nothing else
         self.handlers: list[tuple[Callable[[str], bool], Callable[[Any], bool] | None, Callable[..., Any]]] = []
         self.schedules: list[tuple[str, Callable[..., Any]]] = []
+
+        #: Where it runs. Read by the host, which compares it with what the object asks for.
+        self.execution: Any = None
+        self.running = True
+        self.since = time.time()
 
         self._stop_handlers: list[Callable[..., Any]] = []
         self._tasks: set[asyncio.Task] = set()
@@ -130,7 +192,8 @@ class Script:
     def _spawn(self, coro: Awaitable[Any], what: str) -> Any:
         """Run ``coro`` in the background and report a failure against this script.
 
-        Returning the handle is what lets the same call be awaited or ignored.
+        Returning the handle is what lets the same call be awaited or ignored. In the module body,
+        where nothing can be awaited, ``get_state("...").result()`` waits for it instead.
 
         This is called from both sides of the script's life. A handler runs on the event loop, and
         there the call becomes a task as it always did. The script's module body runs in a worker
@@ -145,6 +208,9 @@ class Script:
             on_the_loop = False
 
         if not on_the_loop:
+            if self._stopped:
+                coro.close()
+            self.check_stopped()
             if self._loop is None:
                 self.log_error(f"{what} cannot run: this script has no event loop")
                 return None
@@ -207,8 +273,11 @@ class Script:
                     self.log_error(f"{getattr(fn, '__name__', fn)!r} has an unusable condition: {exc}")
                     return fn
 
-                subscriptions, matches = _compile_id(pattern)
+                subscriptions, matches = compile_ids(pattern)
                 self.patterns.update(subscriptions)
+                self.sources.extend(
+                    [pattern] if isinstance(pattern, (str, re.Pattern)) else pattern
+                )
                 self.handlers.append((matches, predicate, fn))
                 return fn
 
@@ -238,7 +307,7 @@ class Script:
             return self._spawn(host.send_to(instance, command, message), f"send_to({instance!r})")
 
         return {
-            "__name__": f"script.{self.name}",
+            "__name__": self._module,
             "on": on,
             "schedule": schedule,
             "on_stop": on_stop,
@@ -259,6 +328,14 @@ class Script:
     def log_error(self, message: str) -> None:
         self._host.log.error(f"{log_tag(self.id)} {message}")
 
+    def status(self) -> dict[str, Any]:
+        """What the editor shows about this script."""
+        return {"state": "running", "mode": "shared", "since": int(self.since * 1000)}
+
+    def flush(self) -> None:
+        """Log what was printed without a newline."""
+        self._print.flush()
+
     # -- Lifecycle --------------------------------------------------------
 
     def load(self) -> None:
@@ -273,8 +350,20 @@ class Script:
         whole adapter. What it registers is read back only after this returns, so the lists it
         fills need no lock; what it *calls* goes through :meth:`_spawn`, which knows both sides.
         """
-        code = compile(self.source, f"<{self.id}>", "exec")
-        self._namespace = self._build_namespace()
+        # The lines a traceback quotes. Python looks for them in a file, and there is none.
+        linecache.cache[self.filename] = (
+            len(self.source),
+            None,
+            self.source.splitlines(keepends=True),
+            self.filename,
+        )
+        code = compile(self.source, self.filename, "exec")
+        # A real module, and a registered one: `dataclasses` and `pickle` -- and with it
+        # `multiprocessing` -- look a class or a function up by its module's name.
+        module = types.ModuleType(self._module)
+        self._namespace = module.__dict__
+        self._namespace.update(self._build_namespace())
+        sys.modules[self._module] = module
         exec(code, self._namespace)  # noqa: S102 - running user scripts is the whole point
 
     async def dispatch(self, event: Any) -> None:
@@ -291,22 +380,64 @@ class Script:
             result = handler(*args)
             if asyncio.iscoroutine(result):
                 await result
+        except SystemExit as exc:
+            # Let through it would end the engine, and every other script with it. In a process of
+            # its own it may do what it says.
+            if getattr(self._host, "owns_process", False):
+                raise
+            self.log_error(
+                f"handler {getattr(handler, '__name__', handler)!r} called sys.exit({exc.code!r}): "
+                "that ends this handler, not the script"
+            )
         except Exception:  # noqa: BLE001
-            self.log_error(f"handler {getattr(handler, '__name__', handler)!r} raised:\n{traceback.format_exc()}")
+            text, _ = format_error(sys.exc_info()[1], self.filename)
+            self.log_error(f"handler {getattr(handler, '__name__', handler)!r} raised:\n{text}")
+
+    @property
+    def has_stop_handlers(self) -> bool:
+        """Whether the script asked to be told when it is stopped."""
+        return bool(self._stop_handlers)
+
+    def check_stopped(self) -> None:
+        """End a body that is still running although its script was stopped.
+
+        Called from the API, in whatever thread the script calls it from. On the event loop it does
+        nothing: what runs there -- a stop handler, a handler that was under way -- is entitled to
+        finish.
+        """
+        if not self._stopped:
+            return
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            raise ScriptStopped(f"{self.id} was stopped") from None
+
+    async def run_stop_handlers(self) -> None:
+        """Run what the script registered with ``on_stop``."""
+        for handler in list(self._stop_handlers):
+            await self.invoke(handler)
 
     async def stop(self) -> None:
         """Run the script's cleanup hooks and drop everything it started."""
-        for handler in self._stop_handlers:
-            await self.invoke(handler)
+        await self.run_stop_handlers()
         # After the stop handlers, which may print too: a line without its newline is otherwise lost.
         self._print.flush()
+        self._stopped = True
 
         for task in list(self._tasks):
             task.cancel()
         self._tasks.clear()
         self.handlers.clear()
         self._stop_handlers.clear()
+        self.discard()
+
+    def discard(self) -> None:
+        """Forget the script's code: its names, its module, the lines kept for a traceback."""
         self._namespace.clear()
+        module = sys.modules.get(self._module)
+        if module is not None and module.__dict__ is self._namespace:
+            del sys.modules[self._module]
+        linecache.cache.pop(self.filename, None)
 
 
 class _ScriptLog:
@@ -316,6 +447,7 @@ class _ScriptLog:
         self._script = script
 
     def _emit(self, level: str, message: Any) -> None:
+        self._script.check_stopped()
         getattr(self._script._host.log, level)(f"{log_tag(self._script.id)} {message}")
 
     def debug(self, message: Any) -> None:

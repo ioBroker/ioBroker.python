@@ -32,15 +32,71 @@ async def report(event):
     log.info(f"Lampe ist {event.state.val} bei {level.val}")
 ```
 
-## Ein Prozess
+## Wo ein Skript läuft
 
-Alle Skripte einer Instanz teilen sich einen Prozess und laufen als asyncio-Tasks. Ein blockierendes
-Skript hält die anderen auf -- genau wie ein `while True` im javascript-Adapter dort alles aufhält.
-Niemals `time.sleep()` verwenden, sondern `await asyncio.sleep()` in einem `async def`-Handler.
+Das Zahnrad über dem Editor oder der Stift in der Liste öffnet die Einstellungen des Skripts. Unter
+`Ausführung` gibt es drei Möglichkeiten:
 
-Die Engine benennt den Verursacher: ein Handler, der die Loop länger blockiert als
+|                      | Läuft                                 | Für                                                     |
+|----------------------|---------------------------------------|---------------------------------------------------------|
+| Gemeinsamer Prozess  | zusammen mit den anderen Skripten     | fast alles: Handler, Zeitpläne, kurze Arbeiten          |
+| Eigener Prozess      | allein, im selben Python wie die Engine | lange Berechnungen, blockierende Module, viel Speicher |
+| Externes Python      | allein, in einem Python nach Wahl     | ein Programm mit eigenen Paketen und eigener Umgebung   |
+
+**Gemeinsamer Prozess.** Alle diese Skripte laufen als asyncio-Tasks in einem Prozess. Ein
+blockierendes Skript hält die anderen auf, genau wie ein `while True` im javascript-Adapter dort alles
+aufhält. Hier niemals `time.sleep()` verwenden, sondern `await asyncio.sleep()` in einem
+`async def`-Handler. Die Engine benennt den Verursacher: Ein Handler, der die Loop länger blockiert als
 `Warnen, wenn ein Skript länger blockiert als` Sekunden, wird mit der gerade verarbeiteten
 State-Änderung protokolliert.
+
+**Eigener Prozess.** Das Skript darf rechnen und blockieren, so lange es will, und das System kann
+dafür einen anderen Prozessorkern nutzen. Die API ist dieselbe. Die oberste Ebene des Skripts läuft in
+einem eigenen Thread. Eine Endlosschleife ist dort also in Ordnung, und ein Wert wird ohne `await`
+gelesen:
+
+```python
+import time
+
+while True:
+    level = get_state("hue.0.lamp.level").result()   # wartet auf den Wert
+    set_state("0_userdata.0.score", lange_berechnung(level.val), ack=True)
+    time.sleep(60)
+```
+
+Mit `on` und `schedule` angemeldete Handler werden aktiv, sobald die oberste Ebene durchgelaufen ist.
+Ein Skript hat also entweder eine eigene Schleife oder Handler, nicht beides. `.result()` gehört nur auf
+die oberste Ebene, im Handler steht wie überall `await`.
+
+Jeder Prozess braucht eigenen Speicher, etwa 25 MB und mit großen Paketen mehr. Deshalb ist er eine
+Möglichkeit und nicht die Regel.
+
+**Externes Python.** Wie oben, aber mit einem selbst gewählten Interpreter: eine Datei oder der Ordner
+einer virtuellen Umgebung. So kommt man an `numpy`, `opencv` und alles andere, was die Engine nicht
+mitbringt:
+
+```bash
+python3 -m venv /home/iobroker/vision
+/home/iobroker/vision/bin/pip install numpy opencv-python-headless
+```
+
+`/home/iobroker/vision` als Interpreter eintragen und `Testen` drücken: Die Engine startet ihn einmal
+und sagt, welche Version sie gefunden hat. Nötig ist Python 3.10 oder neuer, für ioBroker muss dort
+nichts installiert werden. Umgebungsvariablen und Arbeitsverzeichnis stehen an derselben Stelle. Die
+Variablen werden im Klartext gespeichert, Passwörter gehören deshalb in `SECRETS`.
+
+Ein Programm, das schon als Datei vorliegt, startet man mit zwei Zeilen:
+
+```python
+import runpy
+runpy.run_path("/opt/tools/report.py", run_name="__main__")
+```
+
+Was es ausgibt, erscheint im Log. Die API des Skripts ist in dieser Datei nicht bekannt.
+
+**Wenn es endet.** Ein Skript im eigenen Prozess, das auf keinen Handler mehr wartet, ist fertig, und
+sein Prozess endet. Die Liste zeigt es dann blau, und `Skript neu starten` führt es noch einmal aus. Ein
+fehlgeschlagenes ist gelb, der Fehler steht über dem Editor. Von selbst startet es nicht wieder.
 
 ## on
 
@@ -187,3 +243,6 @@ Meldung sagt, wo es nicht mehr aufgeht.
 
 Der Reiter öffnet wieder dort, wo er verlassen wurde: dasselbe Skript, dieselben offenen Ordner,
 beide Bereiche an ihrer Scroll-Position.
+
+Die Suche über der Liste schaut in die Namen und in den Quelltext. Eine Objekt-ID findet damit jedes
+Skript, das sie verwendet.

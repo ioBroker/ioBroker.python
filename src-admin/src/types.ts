@@ -109,6 +109,12 @@ export interface EngineConfig {
      * function. Without it the engine is never asked.
      */
     setSecrets?: (secrets: SecretInfo[]) => void;
+    /**
+     * The engine can run a script outside its own process, as `native.execution` of the script says,
+     * and answers `scriptStatus` and `checkInterpreter`. Without it the settings offer no choice and
+     * the engine is asked for `listScripts` only.
+     */
+    execution?: boolean;
     /** The help, as Markdown per language (`en` is the fallback). Without it the help button is hidden. */
     docs?: EngineText;
 }
@@ -121,6 +127,40 @@ export interface EngineConfig {
  */
 export interface ScriptObject extends Omit<ioBroker.ScriptObject, 'common'> {
     common: Omit<ioBroker.ScriptCommon, 'engineType'> & { engineType: string };
+}
+
+/** Where a script runs: with the others, in a process of its own, or in a Python of its own. */
+export type ExecutionMode = 'shared' | 'process' | 'external';
+
+export const EXECUTION_MODES: ExecutionMode[] = ['shared', 'process', 'external'];
+
+/** `native.execution` of a script. Everything but the mode only counts for `external`. */
+export interface Execution {
+    mode: ExecutionMode;
+    interpreter?: string;
+    cwd?: string;
+    env?: Record<string, string>;
+}
+
+/** How a script is to be run. An object without the setting is a shared one. */
+export function executionOf(obj: ScriptObject | undefined): Execution {
+    const stored = obj?.native?.execution as Partial<Execution> | undefined;
+    return { ...stored, mode: stored?.mode || 'shared' };
+}
+
+/** What an engine says a script is doing. A script it does not mention has not been asked to run. */
+export interface ScriptStatus {
+    state: 'running' | 'starting' | 'finished' | 'failed' | 'stopped';
+    mode?: ExecutionMode;
+    /** Since when it is in that state, in milliseconds. */
+    since?: number;
+    /** Why it is not running, in one line. */
+    error?: string | null;
+    pid?: number | null;
+    /** The version of the interpreter, for a script in a process of its own. */
+    python?: string | null;
+    /** In bytes; only where the system tells. */
+    memory?: number | null;
 }
 
 /**
@@ -173,6 +213,9 @@ export function instanceOf(obj: ScriptObject): number {
  *
  * Folders come from two places: real `channel` objects (so an empty one still shows) and the dotted
  * parts of script ids (so a script never disappears because its folder object is missing).
+ *
+ * A filter looks at the ids and into the sources: "which script writes this state" is the question
+ * a search in here is mostly asked for. Folders without a hit are left out while it is set.
  */
 export function buildTree(
     scripts: Record<string, ScriptObject>,
@@ -199,16 +242,18 @@ export function buildTree(
         return current;
     };
 
-    Object.keys(folders)
-        .sort()
-        .forEach(id => folderAt(id.substring(PREFIX.length).split('.')));
+    (needle ? [] : Object.keys(folders)).sort().forEach(id => folderAt(id.substring(PREFIX.length).split('.')));
 
     Object.keys(scripts)
         .sort()
         .forEach(id => {
             const parts = id.substring(PREFIX.length).split('.');
             const name = parts.pop() as string;
-            if (needle && !name.toLowerCase().includes(needle) && !id.toLowerCase().includes(needle)) {
+            if (
+                needle &&
+                !id.substring(PREFIX.length).toLowerCase().includes(needle) &&
+                !(scripts[id].common.source || '').toLowerCase().includes(needle)
+            ) {
                 return;
             }
             folderAt(parts).children.push({ kind: 'script', id, name, obj: scripts[id] });

@@ -192,6 +192,9 @@ A `script` object is picked up when all of these hold:
 }
 ```
 
+Where the script then runs is a second question, answered by `native.execution`, see
+[Process model](#process-model). Without it a script shares the process of the others.
+
 Everything else in the tree is left alone, so this adapter and the `javascript` adapter can share
 `script.*` without stepping on each other. Editing the source restarts the script; disabling it
 stops it; both happen live through the object subscription.
@@ -224,17 +227,22 @@ disappears because its folder object is missing. A folder can only be deleted wh
 The row buttons mirror the `javascript` adapter's — start/stop, delete, edit — with one deliberate
 difference. There, the play/pause icon reflects `common.enabled`, which is as much as it can know.
 Here the button still toggles `enabled`, but its **colour reports what the engine actually does**:
-green when the script really runs, **amber when it is enabled but not running** — a script that
-failed to compile, which the `javascript` adapter has no way to show. Running state comes from the
-adapter's own `listScripts` messagebox command, polled every five seconds.
+green when the script really runs, **amber when it is enabled but not running** (a script that failed,
+which the `javascript` adapter has no way to show) and blue when a script in a process of its own has
+finished its work. The error itself stands above the editor and in the tooltip of the button. The state
+comes from the adapter's own `scriptStatus` messagebox command. Instances that are alive are asked every
+five seconds and shortly after every start and stop.
+
+A sign in the row marks the scripts that do not share the process. Name, instance and execution of a
+script are changed in its settings, behind the pencil of the row or the gear above the editor. The search
+above the tree looks at the ids and into the sources.
 
 The tab is a **React app** in `src-admin/`, on the same stack `ioBroker.javascript` uses — React 19,
 MUI 9, `@iobroker/gui-components`, Vite — and it builds into `admin/`:
 
 ```bash
-npm run install-admin   # once
-npm run build           # src-admin -> admin/tab.html + admin/assets
-npm run start-admin     # vite dev server on :3000, data proxied from a real ioBroker on :8081
+npm run build         # installs src-admin and builds it into admin/tab.html + admin/assets
+npm run start-admin   # vite dev server on :3000, data proxied from a real ioBroker on :8081
 ```
 
 Two components come straight from `@iobroker/gui-components` and are what make the editor more than
@@ -257,20 +265,18 @@ that last one is what feeds the log pane, via `registerLogHandler`. Script chang
 through `subscribeObject('script.py.*')`, and an edit made elsewhere is followed *unless* you have
 unsaved changes in the editor.
 
-The code editor is deliberately **not** Monaco: a highlighted `<pre>` sits under a transparent
-`<textarea>`. Monaco would have to be bundled or fetched, and an ioBroker box is often offline. The
-invariant the technique needs — the rendered text with tags stripped must equal the source exactly,
-or the overlay drifts from the caret — is verified, see below.
+The code editor is Monaco, bundled with the tab rather than fetched, because an ioBroker box is often
+offline. It keeps one model per open script, so every tab has its own undo history.
 
-The bundle is one ~1.5 MB chunk (440 kB gzipped) because React, MUI and gui-components are bundled
+The bundle is one ~5.5 MB chunk (1.5 MB gzipped) because Monaco, React, MUI and gui-components are bundled
 rather than shared with admin through **module federation**, which is what the `javascript` adapter
 does. A self-contained bundle in an iframe always works; federation is an optimisation that cannot
 be verified without a running admin. `moduleFederationShared` from gui-components is the way to add
 it later.
 
 > **Not yet opened in a live admin.** What *was* verified: `io-package.json` validates against
-> js-controller's schema, the app type-checks under `strict` and builds clean, and the syntax
-> highlighter provably never loses or misescapes a character. The socket handshake is the part to
+> js-controller's schema, the app type-checks under `strict` and builds clean, and the built tab works
+> against a running engine behind a simulated socket. The real socket handshake is the part to
 > smoke-test first — it is the standard `AdminConnection`, loaded through the same two script tags
 > the `javascript` adapter's tab uses, so if it fails it fails the same way that one would.
 
@@ -287,15 +293,56 @@ builtins = ["on", "schedule", "on_stop", "set_state", "get_state", "send_to", "l
 
 ## Process model
 
-All scripts share this one process and run as asyncio tasks. A process per script would cost
-30–50 MB **and its own pair of database connections** each, which does not fit the machines ioBroker
-runs on.
+By default all scripts share one process and run as asyncio tasks. A process per script would cost
+memory for each of them, which does not fit the machines ioBroker runs on.
 
 The trade is that a script which blocks stalls its neighbours — exactly as a `while(true)` in a
 JavaScript script stalls the `javascript` adapter today, so it is a trade users already live with.
 The host at least names the culprit: a dispatch taking longer than two seconds is logged with the
 state that triggered it. A compiler error or a raising handler is contained and never takes the host
 or the other scripts down.
+
+A script for which that trade is wrong says so in `native.execution`:
+
+```jsonc
+{
+  "type": "script",
+  "common": { /* ... */ },
+  "native": {
+    "execution": {
+      "mode": "external",                     // "shared" (the default), "process" or "external"
+      "interpreter": "/home/iobroker/vision", // external: a file, or the folder of a virtual environment
+      "cwd": "/home/iobroker/data",           // external: default is the home directory
+      "env": { "OMP_NUM_THREADS": "2" }       // external: stored as plain text, so no passwords
+    }
+  }
+}
+```
+
+|            | Interpreter        | Environment variables    | For                                              |
+|------------|--------------------|--------------------------|--------------------------------------------------|
+| `shared`   | the engine's       | the engine's             | almost everything                                |
+| `process`  | the engine's       | the engine's             | long calculations, blocking libraries, memory    |
+| `external` | the user's choice  | the engine's and `env`   | a program with its own packages and environment  |
+
+How the two modes with a process work:
+
+- **The script's API is the same.** The child holds no database connection: calls go to the engine over
+  a pipe and events come back the same way. It gets no database password either, the `IOB_*` variables
+  are taken out of its environment. That is not a sandbox: it runs as the same user as ioBroker.
+- **The external interpreter needs nothing installed.** The child side
+  ([`worker.py`](python/iobpython/worker.py)) uses only the standard library and runs on Python 3.10 or
+  newer.
+- **The body runs in the main thread, the event loop in a second one.** A body may loop forever and read
+  with `get_state("...").result()`. Handlers become active when the body is through.
+- **The process ends when nothing is left to wait for**, that is when the body is through and no trigger,
+  schedule or stop handler is registered. The script then counts as finished. A script that crashed is
+  reported and not started again by itself.
+- **Stopping** runs the stop handlers, interrupts the body and, after three seconds, kills the process.
+  When the engine itself is stopped there is less time, because js-controller waits only about a second.
+  A child whose engine is gone ends by itself.
+- **A setting that cannot be honoured is an error.** An unknown mode or a missing interpreter is
+  reported, and the script never runs in the shared process instead.
 
 ## Development
 
@@ -358,22 +405,28 @@ Honest list, in the order I would tackle it:
    the `script.js.` prefix. Nothing breaks without it — the `javascript` adapter warns
    `Unknown engine type` and skips ours, and this adapter uses `script.py.*` — but the type is
    wrong until Python is in it.
-3. **`unsubscribe` in the SDK.** When a script stops, its state patterns stay subscribed for the
-   life of the process — harmless but wasteful. The SDK has no `unsubscribe_foreign_states` yet.
-4. **Per-script dependencies.** `doc/PYTHON.md` gives py-controller one environment per *adapter*,
-   which leaves no room for a script that wants `numpy`. Needs a decision before it becomes a
-   support question.
-5. **Blocking-script isolation.** Sub-interpreters (PEP 684/734) would give real per-script
-   isolation in one process, but `concurrent.interpreters` is 3.14 stdlib and the SDK targets 3.10+.
-   An opt-in "run this script in its own process" flag is the pragmatic interim.
-6. **Editor niceties.** Autocomplete, the folder tree, rename and formatting are in. What is still
-   missing is a diff against the stored version and a search across all scripts.
+3. **Managed per-script dependencies.** A script that wants `numpy` can have it with `external` and a
+   virtual environment, but the user has to create that environment on the command line. Creating it from
+   a list of packages in the script's settings would be the next step.
+4. **Limits for a script's process.** Its memory is shown on Linux but not limited.
+5. **Editor niceties.** Autocomplete, the folder tree, rename, formatting and a search across all scripts
+   are in. What is still missing is a diff against the stored version.
 
 ## Changelog
 <!--
 	Placeholder for the next version (at the beginning of the line):
 	### **WORK IN PROGRESS**
 -->
+### **WORK IN PROGRESS**
+* (@GermanBluefox) A script can run in a process of its own (for long calculations and blocking code) or in an external Python with its own interpreter, packages, working directory and environment variables. The choice is made in the settings of the script; without it everything stays as it was
+* (@GermanBluefox) Editor tab: the reason why a script does not run is shown above the editor, for example `NameError: name 'x' is not defined (line 3)`. Scripts with their own process show PID and, on Linux, memory, and are marked in the list
+* (@GermanBluefox) Editor tab: the search looks into the sources as well as at the names
+* (@GermanBluefox) Editor tab: a stopped instance no longer keeps the status of all scripts from being updated, and formatting no longer waits forever for an engine that does not answer
+* (@GermanBluefox) A script whose top level never ends can be stopped, and one disabled meanwhile no longer comes alive later
+* (@GermanBluefox) `sys.exit()` in a script no longer ends the whole adapter
+* (@GermanBluefox) Error messages of a script quote the line of the script and leave out the engine's own code
+* (@GermanBluefox) State subscriptions nobody needs any more are released when a script stops
+
 ### 0.0.12 (2026-12-24)
 * (@AlanSRU) Editor tab: a name with dots can no longer put a script inside another script, or a script above other scripts, and the folders it implies are created. A folder and a script with the same id, created before this check, are listed apart and no longer share the highlight. Applies to new script, new folder, rename and move (#27)
 

@@ -12,7 +12,6 @@ import {
     DialogTitle,
     IconButton,
     InputAdornment,
-    MenuItem,
     Paper,
     TextField,
     Toolbar,
@@ -39,6 +38,7 @@ import {
     Schedule as IconCron,
     HelpOutlined as IconHelp,
     Search as IconSearch,
+    Settings as IconSettings,
     UnfoldLess as IconCollapse,
     UnfoldMore as IconExpand,
     Undo as IconUndo,
@@ -60,12 +60,15 @@ import { ScriptTabs } from './components/ScriptTabs';
 import { DocDialog } from './components/DocDialog';
 import { ENGINE } from './engine';
 import { FOLLOW, LogPane } from './components/LogPane';
+import { ScriptSettings, type InterpreterCheck, type ScriptSettingsValues } from './components/ScriptSettings';
+import { ScriptState, stateColor } from './components/ScriptState';
 import { ScriptTree } from './components/ScriptTree';
 import {
     allFolderIds,
     buildTree,
     engineText,
     ENGINE_TYPE,
+    executionOf,
     PREFIX,
     TEMPLATE,
     type FolderObject,
@@ -73,6 +76,7 @@ import {
     type Problem,
     type RawLog,
     type ScriptObject,
+    type ScriptStatus,
     type SecretInfo,
     type TreeNode,
 } from './types';
@@ -199,7 +203,8 @@ interface AppState extends GenericAppState {
     selected: string;
     /** The text being edited, per open tab -- so a tab keeps unsaved work while another is shown. */
     sources: Record<string, string>;
-    running: string[];
+    /** What every script that is switched on is doing, as its engine reports it. */
+    status: Record<string, ScriptStatus>;
     /** Every python instance on the box. Scripts are shown for all of them at once. */
     instances: string[];
     logs: LogLine[];
@@ -215,8 +220,8 @@ interface AppState extends GenericAppState {
     confirmDelete: { id: string; isFolder: boolean } | null;
     /** Tab whose unsaved changes are about to be thrown away, waiting to be confirmed. */
     closingTab: string | null;
-    /** Script being renamed or reassigned to another instance. */
-    editScript: { id: string; name: string; instance: string } | null;
+    /** Script whose settings are open: its name, its instance, where it runs. */
+    editScript: string | null;
     /** Percentages, persisted so the layout survives a reload. */
     splitSizes: [number, number];
     logSizes: [number, number];
@@ -249,6 +254,8 @@ export default class App extends GenericApp<AppProps, AppState> {
     private pollTimer: ReturnType<typeof setInterval> | null = null;
     private scrollTimer: ReturnType<typeof setTimeout> | null = null;
     private checkTimer: ReturnType<typeof setTimeout> | null = null;
+    private refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    private refreshing = false;
     private logCounter = 0;
 
     /** Where the tab was left last time; read once, then kept in step with the UI. */
@@ -286,7 +293,7 @@ export default class App extends GenericApp<AppProps, AppState> {
             tabs: [],
             selected: '',
             sources: {},
-            running: [],
+            status: {},
             instances: [],
             logs: [],
             maxLogLines: 300,
@@ -497,21 +504,15 @@ export default class App extends GenericApp<AppProps, AppState> {
         }
 
         this.setState({ formatting: true });
-        try {
-            const result = await this.socket.sendTo<{ source?: string; error?: string }>(engine, 'formatScript', {
-                source: this.source,
-            });
-            if (result?.error) {
-                this.setState({ formatError: result.error });
-            } else if (typeof result?.source === 'string') {
-                this.editor.current?.replaceAll(result.source);
-            }
-        } catch (error) {
-            // A stopped engine never answers, and sendTo waits forever rather than rejecting; what
-            // lands here is the connection saying no.
-            this.setState({ formatError: error instanceof Error ? error.message : String(error) });
-        } finally {
-            this.setState({ formatting: false });
+        const source = this.source;
+        const result = await this.ask<{ source?: string; error?: string }>(engine, 'formatScript', { source }, 20);
+        this.setState({ formatting: false });
+
+        if (!result || result.error) {
+            this.setState({ formatError: result?.error || I18n.t('The engine did not answer') });
+        } else if (typeof result.source === 'string' && this.state.selected === selected && this.source === source) {
+            // Not over anything typed while the engine was at it, and not into another tab.
+            this.editor.current?.replaceAll(result.source);
         }
     }
 
@@ -555,6 +556,10 @@ export default class App extends GenericApp<AppProps, AppState> {
         if (this.pollTimer) {
             clearInterval(this.pollTimer);
             this.pollTimer = null;
+        }
+        if (this.refreshTimer) {
+            clearTimeout(this.refreshTimer);
+            this.refreshTimer = null;
         }
         if (this.scrollTimer) {
             clearTimeout(this.scrollTimer);
@@ -620,13 +625,11 @@ export default class App extends GenericApp<AppProps, AppState> {
                     ? this.session.expanded
                     : allFolderIds(buildTree(scripts, folders, '')),
             },
-            () => {
-                void this.refreshRunning();
-                this.restoreScroll(editorScroll, treeScroll);
-            },
+            () => this.restoreScroll(editorScroll, treeScroll),
         );
         this.pollTimer = setInterval(() => void this.refreshRunning(), 5000);
         await this.watchInstances(instances);
+        void this.refreshRunning();
 
         // Last, and in this order: the handler drops anything it cannot attribute to an instance,
         // so asking for the log before `instance` is in state would throw the first lines away.
@@ -671,6 +674,7 @@ export default class App extends GenericApp<AppProps, AppState> {
         if (running) {
             void this.loadSecrets([instance]);
         }
+        this.refreshSoon();
     };
 
     private async load(): Promise<{
@@ -777,21 +781,62 @@ ${entry.message}`,
         this.setState({ logs: trimPerSource(logs, this.state.maxLogLines) });
     };
 
+    /**
+     * Ask an engine something, and stop waiting at some point.
+     *
+     * An engine that is down never answers, and `sendTo` waits rather than rejecting. Whoever waits
+     * along with it -- a poll, a button that is disabled meanwhile -- would wait forever.
+     *
+     * @returns the answer, or null when there is none
+     */
+    private async ask<T>(instance: string, command: string, message: unknown, seconds = 5): Promise<T | null> {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+            return await Promise.race([
+                this.socket.sendTo<T>(instance, command, message as ioBroker.MessagePayload),
+                new Promise<null>(resolve => (timer = setTimeout(() => resolve(null), seconds * 1000))),
+            ]);
+        } catch {
+            return null;
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
     private async refreshRunning(): Promise<void> {
+        if (this.refreshing) {
+            return;
+        }
+        this.refreshing = true;
         // Each instance is asked for its own scripts and the answers are pooled: which instance a
-        // script runs in is already visible in the tree, what the dot says is whether it runs.
-        const lists = await Promise.all(
-            this.state.instances.map(async instance => {
-                try {
-                    const running = await this.socket.sendTo<string[]>(instance, 'listScripts', null);
-                    return Array.isArray(running) ? running : [];
-                } catch {
-                    // That instance may simply be stopped; its dots go grey and that is the message.
-                    return [];
-                }
-            }),
+        // script runs in is already visible in the tree, what the dot says is whether it runs. One
+        // that is down runs none and is not asked: that is its answer.
+        const answers = await Promise.all(
+            this.state.instances
+                .filter(instance => this.state.alive[instance])
+                .map(async (instance): Promise<Record<string, ScriptStatus>> => {
+                    if (ENGINE.execution) {
+                        return (await this.ask<Record<string, ScriptStatus>>(instance, 'scriptStatus', null)) || {};
+                    }
+                    const running = await this.ask<string[]>(instance, 'listScripts', null);
+                    return Object.fromEntries(
+                        (Array.isArray(running) ? running : []).map(id => [id, { state: 'running' as const }]),
+                    );
+                }),
         );
-        this.setState({ running: lists.flat() });
+        this.refreshing = false;
+        this.setState({ status: Object.assign({}, ...answers) as Record<string, ScriptStatus> });
+    }
+
+    /** Look again shortly: something was started or stopped, and the next poll is seconds away. */
+    private refreshSoon(): void {
+        if (this.refreshTimer) {
+            clearTimeout(this.refreshTimer);
+        }
+        this.refreshTimer = setTimeout(() => {
+            this.refreshTimer = null;
+            void this.refreshRunning();
+        }, 700);
     }
 
     /**
@@ -800,8 +845,7 @@ ${entry.message}`,
      * Only the names and their field names come back; the values never leave the engine. The
      * credentials are the same for every instance, so the first one that answers settles it.
      *
-     * Bounded on purpose: a stopped engine never answers and `sendTo` waits rather than rejecting,
-     * so without a limit one stopped instance would keep the rest from ever being asked.
+     * An instance that is down only costs the time {@link ask} waits for it.
      */
     private async loadSecrets(instances: string[]): Promise<void> {
         // An engine without a secrets store is never asked.
@@ -810,19 +854,13 @@ ${entry.message}`,
             return;
         }
         for (const instance of instances) {
-            try {
-                const answer = await Promise.race([
-                    this.socket.sendTo<{ enabled?: boolean; secrets?: SecretInfo[] }>(instance, 'getSecrets', null),
-                    new Promise<null>(resolve => setTimeout(() => resolve(null), 5000)),
-                ]);
-                if (answer && Array.isArray(answer.secrets)) {
-                    // An instance that forbids reading them reports none, and the editor offers none.
-                    setSecrets(answer.enabled === false ? [] : answer.secrets);
-                    return;
-                }
-            } catch {
-                // This instance cannot say; the next one may.
+            const answer = await this.ask<{ enabled?: boolean; secrets?: SecretInfo[] }>(instance, 'getSecrets', null);
+            if (answer && Array.isArray(answer.secrets)) {
+                // An instance that forbids reading them reports none, and the editor offers none.
+                setSecrets(answer.enabled === false ? [] : answer.secrets);
+                return;
             }
+            // This instance cannot say; the next one may.
         }
     }
 
@@ -1003,6 +1041,7 @@ ${entry.message}`,
             // waiting for the subscription to echo the write back would leave Save and Cancel on
             // screen for a moment after a successful save.
             this.setState({ scripts: { ...this.state.scripts, [selected]: obj } });
+            this.refreshSoon();
         } catch (error) {
             this.showError(I18n.t('Could not save: %s', (error as Error).message));
         }
@@ -1013,6 +1052,7 @@ ${entry.message}`,
         obj.common.enabled = enabled;
         try {
             await this.socket.setObject(id, obj as unknown as ioBroker.SettableObject);
+            this.refreshSoon();
         } catch (error) {
             this.showError(I18n.t('Could not save: %s', (error as Error).message));
         }
@@ -1024,8 +1064,8 @@ ${entry.message}`,
         if (!instance || !selected) {
             return;
         }
-        await this.socket.sendTo(instance, 'reloadScript', { id: selected });
-        await this.refreshRunning();
+        await this.ask(instance, 'reloadScript', { id: selected });
+        this.refreshSoon();
     }
 
     private cleanName(raw: string): string {
@@ -1262,24 +1302,38 @@ ${entry.message}`,
         }
     }
 
-    /** Apply the pencil dialog: a new name, a different instance, or both. */
-    private async applyScriptEdit(): Promise<void> {
-        const edit = this.state.editScript;
-        if (!edit) {
+    /** Apply the settings dialog: a new name, another instance, another place to run, or all three. */
+    private async applyScriptEdit({ name, instance, execution }: ScriptSettingsValues): Promise<void> {
+        const id = this.state.editScript;
+        if (!id) {
             return;
         }
-        const parts = edit.id.substring(PREFIX.length).split('.');
+        const parts = id.substring(PREFIX.length).split('.');
         parts.pop();
-        const newId = PREFIX + [...parts, this.cleanName(edit.name)].join('.');
+        const newId = PREFIX + [...parts, this.cleanName(name)].join('.');
         try {
-            await this.writeAs(edit.id, newId, obj => {
-                obj.common.engine = `system.adapter.${edit.instance}`;
+            await this.writeAs(id, newId, obj => {
+                obj.common.engine = `system.adapter.${instance}`;
+                obj.native = { ...obj.native };
+                // The ordinary case leaves no trace on the object.
+                if (execution.mode === 'shared' && Object.keys(execution).length === 1) {
+                    delete obj.native.execution;
+                } else {
+                    obj.native.execution = execution;
+                }
             });
             this.setState({ editScript: null });
+            this.refreshSoon();
         } catch (error) {
-            this.showError(I18n.t('Could not rename: %s', (error as Error).message));
+            this.showError(I18n.t('Could not save: %s', (error as Error).message));
         }
     }
+
+    /** Whether a script could be run with these settings, said by the engine that would do it. */
+    private readonly checkInterpreter = async (instance: string, execution: unknown): Promise<InterpreterCheck> =>
+        (await this.ask<InterpreterCheck>(instance, 'checkInterpreter', execution, 20)) || {
+            error: I18n.t('The engine did not answer'),
+        };
 
     private async remove(): Promise<void> {
         const target = this.state.confirmDelete;
@@ -1524,100 +1578,25 @@ ${entry.message}`,
                     </Dialog>
                 ) : null}
 
+                {this.state.editScript && this.state.scripts[this.state.editScript] ? (
+                    <ScriptSettings
+                        key={this.state.editScript}
+                        name={this.state.editScript.split('.').pop() as string}
+                        instance={this.engineOf(this.state.editScript) || this.defaultInstance}
+                        execution={executionOf(this.state.scripts[this.state.editScript])}
+                        instances={this.state.instances}
+                        withExecution={!!ENGINE.execution}
+                        isAlive={instance => !!this.state.alive[instance]}
+                        cleanName={name => this.cleanName(name)}
+                        onCheck={this.checkInterpreter}
+                        onApply={values => void this.applyScriptEdit(values)}
+                        onClose={() => this.setState({ editScript: null })}
+                    />
+                ) : null}
+
                 {/* Closing a tab is the only place unsaved work can still be lost, so it is the
                     only place that asks -- and it asks in a dialog of this app, not the browser's
                     own, which cannot be styled, cannot be themed and blocks the whole page. */}
-                {/* The pencil's dialog. Name and instance together, because both are things about
-                    the script rather than in it, and both are changed the same way: ioBroker has
-                    no rename, so the object is rewritten under its new id either way. */}
-                {this.state.editScript ? (
-                    <Dialog
-                        open
-                        maxWidth="xs"
-                        fullWidth
-                        onClose={() => this.setState({ editScript: null })}
-                    >
-                        {/* A form, so Enter in the name field applies -- the same shape the new
-                            script/folder dialog uses, and the same guard: submitting is refused on
-                            exactly what disables the button. */}
-                        <Box
-                            component="form"
-                            onSubmit={event => {
-                                event.preventDefault();
-                                if (this.cleanName(this.state.editScript?.name || '')) {
-                                    void this.applyScriptEdit();
-                                }
-                            }}
-                        >
-                            <DialogTitle>{I18n.t('Script settings')}</DialogTitle>
-                            <DialogContent>
-                                <TextField
-                                    autoFocus
-                                    fullWidth
-                                    variant="standard"
-                                    margin="dense"
-                                    label={I18n.t('Name')}
-                                    value={this.state.editScript.name}
-                                    onChange={event =>
-                                        this.setState({
-                                            editScript: {
-                                                ...this.state.editScript!,
-                                                name: event.target.value,
-                                            },
-                                        })
-                                    }
-                                />
-                                <TextField
-                                    select
-                                    fullWidth
-                                    variant="standard"
-                                    margin="dense"
-                                    label={I18n.t('Instance')}
-                                    helperText={I18n.t('Which engine runs this script')}
-                                    value={this.state.editScript.instance}
-                                    onChange={event =>
-                                        this.setState({
-                                            editScript: {
-                                                ...this.state.editScript!,
-                                                instance: event.target.value,
-                                            },
-                                        })
-                                    }
-                                >
-                                    {this.state.instances.map(id => (
-                                        <MenuItem
-                                            key={id}
-                                            value={id}
-                                        >
-                                            {id}
-                                        </MenuItem>
-                                    ))}
-                                </TextField>
-                            </DialogContent>
-                            <DialogActions>
-                                <Button
-                                    type="submit"
-                                    variant="contained"
-                                    color="primary"
-                                    startIcon={<IconCheck />}
-                                    disabled={!this.cleanName(this.state.editScript.name)}
-                                >
-                                    {I18n.t('Apply')}
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="contained"
-                                    color="grey"
-                                    startIcon={<IconClose />}
-                                    onClick={() => this.setState({ editScript: null })}
-                                >
-                                    {I18n.t('Cancel')}
-                                </Button>
-                            </DialogActions>
-                        </Box>
-                    </Dialog>
-                ) : null}
-
                 {this.state.closingTab ? (
                     <Dialog
                         open
@@ -1660,7 +1639,7 @@ ${entry.message}`,
     }
 
     private renderSidebar(tree: TreeNode[]): JSX.Element {
-        const { expanded, filter, showFilter, scripts, running, selected } = this.state;
+        const { expanded, filter, showFilter, scripts, status, selected } = this.state;
 
         return (
             <Paper
@@ -1756,7 +1735,7 @@ ${entry.message}`,
                             fullWidth
                             size="small"
                             variant="standard"
-                            placeholder={I18n.t('Search')}
+                            placeholder={I18n.t('Search in names and sources')}
                             value={filter}
                             onChange={event => this.setState({ filter: event.target.value })}
                             slotProps={{
@@ -1798,9 +1777,10 @@ ${entry.message}`,
                 >
                     <ScriptTree
                         nodes={tree}
-                        running={running}
+                        status={status}
                         selected={selected}
-                        expanded={expanded}
+                        // A hit in a folded folder is still a hit.
+                        expanded={filter.trim() ? allFolderIds(tree) : expanded}
                         onToggleFolder={id =>
                             this.setState({
                                 expanded: expanded.includes(id)
@@ -1815,15 +1795,7 @@ ${entry.message}`,
                         onDragOverFolder={id => this.setState({ dragOver: id })}
                         onMove={(scriptId, target) => void this.moveScript(scriptId, target)}
                         onSelect={id => this.select(id)}
-                        onEdit={id =>
-                            this.setState({
-                                editScript: {
-                                    id,
-                                    name: id.split('.').pop() as string,
-                                    instance: this.engineOf(id) || this.defaultInstance,
-                                },
-                            })
-                        }
+                        onEdit={id => this.setState({ editScript: id })}
                         onToggleEnabled={(id, enabled) => void this.setEnabled(id, enabled)}
                         onDelete={(id, isFolder) => this.setState({ confirmDelete: { id, isFolder } })}
                         canDeleteFolder={node =>
@@ -1838,14 +1810,14 @@ ${entry.message}`,
     }
 
     private renderEditor(): JSX.Element {
-        const { selected, scripts, running } = this.state;
+        const { selected, scripts } = this.state;
         // Whether *this script's* engine is up, not "the" engine: two scripts side by side in the
         // tree can belong to instances in different states.
         const instanceAlive = !!this.state.alive[this.engineOf(selected)];
         const source = this.source;
         const changed = this.changed;
         const enabled = !!scripts[selected]?.common.enabled;
-        const isRunning = running.includes(selected);
+        const status = this.state.status[selected];
 
         const tabs = (
             <ScriptTabs
@@ -1933,9 +1905,7 @@ ${entry.message}`,
                                     {enabled ? (
                                         <IconPause
                                             fontSize="small"
-                                            sx={{
-                                                color: isRunning ? 'success.main' : 'warning.main',
-                                            }}
+                                            sx={{ color: stateColor(status) }}
                                         />
                                     ) : (
                                         <IconPlay
@@ -1945,31 +1915,6 @@ ${entry.message}`,
                                     )}
                                 </IconButton>
                             </Tooltip>
-
-                            {/* Say which of the three reasons it is, instead of leaving a grey dot
-                                to be interpreted. */}
-                            {!enabled ? (
-                                <Typography
-                                    variant="caption"
-                                    color="text.secondary"
-                                >
-                                    {I18n.t('Script is not running')}
-                                </Typography>
-                            ) : !instanceAlive ? (
-                                <Typography
-                                    variant="caption"
-                                    color="warning.main"
-                                >
-                                    {I18n.t('Instance is disabled')}
-                                </Typography>
-                            ) : !isRunning ? (
-                                <Typography
-                                    variant="caption"
-                                    color="warning.main"
-                                >
-                                    {I18n.t('Enabled, but the engine did not start it -- check the log')}
-                                </Typography>
-                            ) : null}
                         </>
                     ) : null}
 
@@ -2022,6 +1967,30 @@ ${entry.message}`,
                             <IconRedo fontSize="small" />
                         </IconButton>
                     </Tooltip>
+
+                    {/* Say what it is, instead of leaving a coloured button to be interpreted. Behind the
+                        buttons, so none of them moves when the text changes. */}
+                    {!changed ? (
+                        <>
+                            {!enabled ? (
+                                <Typography
+                                    variant="caption"
+                                    color="text.secondary"
+                                >
+                                    {I18n.t('Script is not running')}
+                                </Typography>
+                            ) : !instanceAlive ? (
+                                <Typography
+                                    variant="caption"
+                                    color="warning.main"
+                                >
+                                    {I18n.t('Instance is disabled')}
+                                </Typography>
+                            ) : (
+                                <ScriptState status={status} />
+                            )}
+                        </>
+                    ) : null}
 
                     <Box sx={{ flex: 1 }} />
                     {/* Without the engine prefix: every script in this tab carries it, so it is
@@ -2086,6 +2055,17 @@ ${entry.message}`,
                             }
                         >
                             <IconCron fontSize="small" />
+                        </IconButton>
+                    </Tooltip>
+                    <Tooltip
+                        title={I18n.t('Script settings')}
+                        slotProps={{ popper: { sx: { pointerEvents: 'none' } } }}
+                    >
+                        <IconButton
+                            size="small"
+                            onClick={() => this.setState({ editScript: selected })}
+                        >
+                            <IconSettings fontSize="small" />
                         </IconButton>
                     </Tooltip>
                     {ENGINE.docs ? (

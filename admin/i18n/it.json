@@ -1,6 +1,5 @@
 {
     "Additional packages": "Pacchetti aggiuntivi",
-    "All scripts share one process. A script that blocks holds up the others, so the engine logs which state change was being handled when it happened.": "Tutti gli script condividono un unico processo. Uno script che si blocca rallenta gli altri, quindi il motore registra quale cambiamento di stato veniva gestito quando si è verificato.",
     "Allow scripts to read the credentials": "Consenti agli script di leggere le credenziali",
     "Log lines kept in the tab": "Le righe di registro sono conservate nella scheda",
     "Packages your scripts import, beyond the standard library. A name with optional extras and version: requests, numpy>=1.26, httpx[http2]. Press Enter after each one.": "Pacchetti importati dai tuoi script oltre alla libreria standard. Un nome con extra e versione facoltativi: requests, numpy>=1.26, httpx[http2]. Premi Invio dopo ciascuno.",
@@ -8,6 +7,7 @@
     "Python script engine": "Motore di script Python",
     "Saving this rebuilds the Python environment: py-controller stops this instance, installs, and starts it again. That takes seconds to minutes; while it runs, the py-controller instance settings show what it is doing, and so does the log.": "Il salvataggio ricostruisce l'ambiente Python: py-controller arresta questa istanza, installa e la riavvia. Ci vogliono da pochi secondi ad alcuni minuti; nel frattempo le impostazioni dell'istanza di py-controller e il log mostrano cosa sta succedendo.",
     "Scripts are written and managed in the \"Python scripts\" tab, not here.": "Gli script vengono scritti e gestiti nella scheda \"Script Python\", non qui.",
+    "Scripts share one process unless their settings say otherwise. One that blocks holds up the others, so the engine logs which state change was being handled when it happened.": "Gli script condividono un processo, salvo diversa indicazione nelle loro impostazioni. Uno script che blocca rallenta gli altri, perciò il motore registra quale cambio di stato era in elaborazione.",
     "The credentials of the central store are available to the scripts, for example SECRETS.CameraPassword.key": "Le credenziali dell'archivio centrale sono disponibili negli script, ad esempio SECRETS.CameraPassword.key",
     "Warn when a script blocks longer than (seconds)": "Avvisa quando uno script si blocca per più di (secondi)"
 }

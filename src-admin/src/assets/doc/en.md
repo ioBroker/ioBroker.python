@@ -31,14 +31,68 @@ async def report(event):
     log.info(f"lamp is now {event.state.val} at {level.val}")
 ```
 
-## One process
+## Where a script runs
 
-All scripts of one instance share a single process and run as asyncio tasks. A script that blocks
-stalls its neighbours -- exactly as a `while True` in a `JavaScript` script stalls the `javascript`
-adapter. Never call `time.sleep()`; use `await asyncio.sleep()` in an `async def` handler.
+The gear above the editor, or the pencil in the list, opens the script's settings. `Execution` has
+three choices:
 
-The engine reports the culprit: a handler that holds the loop longer than
-`Warn when a script blocks longer than` seconds is logged with the state change it was handling.
+|                 | Runs                                    | For                                                    |
+|-----------------|-----------------------------------------|--------------------------------------------------------|
+| Shared process  | together with the other scripts         | almost everything: handlers, schedules, short work     |
+| Own process     | alone, in the same Python as the engine | long calculations, blocking libraries, a lot of memory |
+| External Python | alone, in a Python of your choice       | a program with its own packages and environment        |
+
+**Shared process.** All these scripts run as asyncio tasks in one process. One that blocks stalls its
+neighbours, as a `while True` in a `JavaScript` script stalls the `javascript` adapter. Never call
+`time.sleep()` here; use `await asyncio.sleep()` in an `async def` handler. The engine reports the
+culprit: a handler that holds the loop longer than `Warn when a script blocks longer than` seconds is
+logged with the state change it was handling.
+
+**Own process.** The script may calculate and block as long as it likes, and the system can use
+another processor core for it. The API is the same. The top level of the script runs in a thread of its
+own, so an endless loop is fine there, and a value is read without `await`:
+
+```python
+import time
+
+while True:
+    level = get_state("hue.0.lamp.level").result()   # waits for the value
+    set_state("0_userdata.0.score", heavy_calculation(level.val), ack=True)
+    time.sleep(60)
+```
+
+Handlers registered with `on` and `schedule` become active when the top level is through, so a script
+has either a loop of its own or handlers, not both. `.result()` belongs to the top level only; in a
+handler it is `await`, as everywhere else.
+
+Each process costs memory of its own, about 25 MB and more with large packages. That is why it is a
+choice and not the rule.
+
+**External Python.** As above, but with an interpreter you name: a file, or the folder of a virtual
+environment. That is the way to `numpy`, `opencv` or anything else the engine does not bring along:
+
+```bash
+python3 -m venv /home/iobroker/vision
+/home/iobroker/vision/bin/pip install numpy opencv-python-headless
+```
+
+Enter `/home/iobroker/vision` as the interpreter and press `Test`: the engine starts it once and says
+which version it found. Python 3.10 or newer is needed, nothing has to be installed for ioBroker.
+Environment variables and the working directory are set there too. The variables are stored as plain
+text, so passwords belong into `SECRETS`.
+
+A program that already exists as a file is started with two lines:
+
+```python
+import runpy
+runpy.run_path("/opt/tools/report.py", run_name="__main__")
+```
+
+What it prints appears in the log. The script's API is not known inside that file.
+
+**When it ends.** A script in a process of its own that has no handler left to wait for is done, and
+its process ends. The list then shows it in blue, and `Restart script` runs it again. One that fails is
+shown in amber with the error above the editor. It is not started again by itself.
 
 ## on
 
@@ -296,8 +350,8 @@ Declare the handler `async def` and await the call.
 **Importing the API.** `on`, `log`, `set_state` and the rest are already there; an `import` line for
 them fails.
 
-**`time.sleep()`.** It stops every other script in the instance. Use `await asyncio.sleep()` in an
-`async def` handler.
+**`time.sleep()`.** It stops every other script in the shared process. Use `await asyncio.sleep()` in an
+`async def` handler, or give the script a process of its own.
 
 ## Editor
 
@@ -315,3 +369,6 @@ says where it stops making sense.
 
 The tab reopens where it was left: the same script, the same open folders, both panes scrolled where
 they were.
+
+The search above the list looks at the names and into the sources, so an object id finds every script
+that uses it.

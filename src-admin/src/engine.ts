@@ -95,6 +95,7 @@ def react(event):
     // ruff, from the engine's own environment.
     format: true,
     setSecrets,
+    execution: true,
     // Only the languages the documentation is actually written in; anything else reads English.
     docs: { en: enDoc, de: deDoc },
 };
