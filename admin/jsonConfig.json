@@ -25,7 +25,7 @@
             "step": 0.1,
             "default": 2,
             "label": "Warn when a script blocks longer than (seconds)",
-            "help": "All scripts share one process. A script that blocks holds up the others, so the engine logs which state change was being handled when it happened."
+            "help": "Scripts share one process unless their settings say otherwise. One that blocks holds up the others, so the engine logs which state change was being handled when it happened."
         },
         "maxLogLines": {
             "type": "number",

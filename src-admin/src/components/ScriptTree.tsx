@@ -11,11 +11,12 @@ import {
 } from '@mui/icons-material';
 import { I18n } from '@iobroker/gui-components';
 
-import { engineText, instanceOf, type TreeNode } from '../types';
+import { engineText, executionOf, instanceOf, type ScriptStatus, type TreeNode } from '../types';
+import { modeIcon, modeName, stateColor, stateHint } from './ScriptState';
 
 interface ScriptTreeProps {
     nodes: TreeNode[];
-    running: string[];
+    status: Record<string, ScriptStatus>;
     selected: string;
     expanded: string[];
     onToggleFolder: (id: string) => void;
@@ -28,7 +29,7 @@ interface ScriptTreeProps {
     dragOver: string | null;
     onDragOverFolder: (id: string | null) => void;
     onSelect: (id: string) => void;
-    /** Open the script's own dialog: rename it, or hand it to another instance. */
+    /** Open the script's own dialog: its name, its instance, where it runs. */
     onEdit: (id: string) => void;
     onToggleEnabled: (id: string, enabled: boolean) => void;
     onDelete: (id: string, isFolder: boolean) => void;
@@ -160,8 +161,9 @@ export function ScriptTree(props: ScriptTreeProps): JSX.Element {
                 ];
             }
 
-            const isRunning = props.running.includes(node.id);
+            const status = props.status[node.id];
             const enabled = !!node.obj.common.enabled;
+            const { mode } = executionOf(node.obj);
 
             return [
                 <Box
@@ -200,19 +202,23 @@ export function ScriptTree(props: ScriptTreeProps): JSX.Element {
                         {node.name}
                     </Typography>
 
+                    {/* Only the exception is marked: a sign on every row would mark nothing. */}
+                    {mode !== 'shared' ? (
+                        <Tooltip
+                            slotProps={{ popper: { sx: { pointerEvents: 'none' } } }}
+                            title={modeName(mode)}
+                        >
+                            <Box sx={{ display: 'flex', opacity: enabled ? 0.8 : 0.4 }}>{modeIcon(mode, 15)}</Box>
+                        </Tooltip>
+                    ) : null}
+
                     <Box
                         className="actions"
                         sx={{ display: 'flex' }}
                     >
                         <Tooltip
                             slotProps={{ popper: { sx: { pointerEvents: 'none' } } }}
-                            title={
-                                enabled
-                                    ? isRunning
-                                        ? I18n.t('Running -- click to stop')
-                                        : I18n.t('Enabled but not running -- click to stop')
-                                    : I18n.t('Stopped -- click to start')
-                            }
+                            title={enabled ? stateHint(status) : I18n.t('Stopped -- click to start')}
                         >
                             <IconButton
                                 size="small"
@@ -224,9 +230,7 @@ export function ScriptTree(props: ScriptTreeProps): JSX.Element {
                                 {enabled ? (
                                     // Green only when it really runs: enabled and broken is amber,
                                     // which is the state the javascript adapter cannot show.
-                                    <IconPause
-                                        sx={{ fontSize: 18, color: isRunning ? 'success.main' : 'warning.main' }}
-                                    />
+                                    <IconPause sx={{ fontSize: 18, color: stateColor(status) }} />
                                 ) : (
                                     <IconPlay sx={{ fontSize: 18, color: 'error.main' }} />
                                 )}
@@ -249,10 +253,10 @@ export function ScriptTree(props: ScriptTreeProps): JSX.Element {
                         </Tooltip>
 
                         {/* Opening the script is what a click on the row already does, so the
-                            pencil is where the things *about* the script live: its name and which
-                            instance runs it. */}
+                            pencil is where the things *about* the script live: its name, which
+                            instance runs it, and where. */}
                         <Tooltip
-                            title={I18n.t('Rename, or move to another instance')}
+                            title={I18n.t('Script settings')}
                             slotProps={{ popper: { sx: { pointerEvents: 'none' } } }}
                         >
                             <IconButton

@@ -1,6 +1,5 @@
 {
     "Additional packages": "Extra pakketten",
-    "All scripts share one process. A script that blocks holds up the others, so the engine logs which state change was being handled when it happened.": "Alle scripts delen één proces. Een script dat blokkeert, houdt de andere scripts tegen, zodat de engine registreert welke statuswijziging werd verwerkt toen deze plaatsvond.",
     "Allow scripts to read the credentials": "Scripts mogen de inloggegevens lezen",
     "Log lines kept in the tab": "Logregels worden bewaard in het tabblad.",
     "Packages your scripts import, beyond the standard library. A name with optional extras and version: requests, numpy>=1.26, httpx[http2]. Press Enter after each one.": "Pakketten die uw scripts importeren naast de standaardbibliotheek. Een naam met optionele extra's en versie: requests, numpy>=1.26, httpx[http2]. Druk na elk pakket op Enter.",
@@ -8,6 +7,7 @@
     "Python script engine": "Python-scriptengine",
     "Saving this rebuilds the Python environment: py-controller stops this instance, installs, and starts it again. That takes seconds to minutes; while it runs, the py-controller instance settings show what it is doing, and so does the log.": "Opslaan bouwt de Python-omgeving opnieuw op: py-controller stopt deze instantie, installeert en start haar opnieuw. Dat duurt seconden tot minuten; ondertussen tonen de instantie-instellingen van py-controller en het log wat er gebeurt.",
     "Scripts are written and managed in the \"Python scripts\" tab, not here.": "Scripts worden geschreven en beheerd in het tabblad \"Python-scripts\", niet hier.",
+    "Scripts share one process unless their settings say otherwise. One that blocks holds up the others, so the engine logs which state change was being handled when it happened.": "Scripts delen één proces, tenzij hun instellingen anders zeggen. Een script dat blokkeert houdt de andere op, daarom logt de engine welke statewijziging werd verwerkt.",
     "The credentials of the central store are available to the scripts, for example SECRETS.CameraPassword.key": "De inloggegevens van de centrale opslag zijn beschikbaar in de scripts, bijvoorbeeld SECRETS.CameraPassword.key",
     "Warn when a script blocks longer than (seconds)": "Waarschuwing wanneer een script langer dan (seconden) blokkeert"
 }
