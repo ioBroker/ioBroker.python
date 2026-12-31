@@ -85,6 +85,9 @@ und sagt, welche Version sie gefunden hat. Nötig ist Python 3.10 oder neuer, f�
 nichts installiert werden. Umgebungsvariablen und Arbeitsverzeichnis stehen an derselben Stelle. Die
 Variablen werden im Klartext gespeichert, Passwörter gehören deshalb in `SECRETS`.
 
+`Path(__file__).parent` ist das Arbeitsverzeichnis. Dort findet ein Programm also die Dateien, die neben
+ihm liegen.
+
 Ein Programm, das schon als Datei vorliegt, startet man mit zwei Zeilen:
 
 ```python

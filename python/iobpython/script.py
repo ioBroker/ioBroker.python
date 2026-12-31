@@ -23,8 +23,10 @@ from __future__ import annotations
 
 import asyncio
 import builtins
+import importlib.machinery
 import inspect
 import linecache
+import os
 import re
 import sys
 import time
@@ -363,8 +365,22 @@ class Script:
         module = types.ModuleType(self._module)
         self._namespace = module.__dict__
         self._namespace.update(self._build_namespace())
+        if self._module == "__main__":
+            self._place(module)
         sys.modules[self._module] = module
         exec(code, self._namespace)  # noqa: S102 - running user scripts is the whole point
+
+    def _place(self, module: types.ModuleType) -> None:
+        """Give a program its ``__file__``: in the working directory, where the files beside it are.
+
+        There is no such file, the source is in the object. `multiprocessing` would miss it: a worker
+        process it starts runs the main program again from there. It leaves that be if the module has
+        a spec of this name, which is what ``python directory/`` gives its ``__main__.py``.
+        """
+        # Allowed in an id, but it would lead out of the directory.
+        name = re.sub(r"[/\\:]", "_", self.name)
+        module.__file__ = os.path.join(os.getcwd(), f"{name}.py")
+        module.__spec__ = importlib.machinery.ModuleSpec("__main__", None, origin=module.__file__)
 
     async def dispatch(self, event: Any) -> None:
         """Offer a state change to this script's handlers."""

@@ -81,6 +81,8 @@ which version it found. Python 3.10 or newer is needed, nothing has to be instal
 Environment variables and the working directory are set there too. The variables are stored as plain
 text, so passwords belong into `SECRETS`.
 
+`Path(__file__).parent` is the working directory, so a program finds the files that lie beside it there.
+
 A program that already exists as a file is started with two lines:
 
 ```python
