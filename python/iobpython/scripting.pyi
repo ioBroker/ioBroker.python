@@ -16,7 +16,8 @@
 # Kept in step by hand with `script.py` and `event.py`. `NAMESPACE` in `check.py` is the same list
 # again, in the form ruff wants.
 
-from typing import Any, Awaitable, Callable
+from asyncio import Task
+from typing import Any, Callable
 
 class State:
     """One value of an ioBroker state, with everything ioBroker records about it."""
@@ -120,7 +121,7 @@ def on(pattern: str, handler: Callable[..., Any] | None = ...) -> Any:
     """Run a handler whenever a matching state is written.
 
     `*` is the only wildcard. Usable as a decorator or called with the handler directly. The
-    handler receives an Event; the older `(id, state)` and `(id, state, old)` spellings still work.
+    handler receives one argument, an Event.
 
         @on("hue.0.lamp.level")
         def dim(event):
@@ -142,17 +143,21 @@ def schedule(expression: str, handler: Callable[..., Any] | None = ...) -> Any:
 def on_stop(handler: Callable[..., Any]) -> Callable[..., Any]:
     """Run a handler when the script is stopped, disabled or reloaded after an edit."""
 
-def set_state(id: str, val: Any, ack: bool = ...) -> Awaitable[None]:
+def set_state(id: str, val: Any, ack: bool = ...) -> Task[None]:
     """Write a state. `ack=False` is a command towards a device, `ack=True` a reading.
 
     Returns a task: await it in an `async def` handler, or ignore it and let it run. A failure is
     logged against the script either way.
     """
 
-def get_state(id: str) -> Awaitable[State | None]:
-    """Read a state. Must be awaited, which is why a script that reads declares `async def`."""
+def get_state(id: str) -> Task[State | None]:
+    """Read a state. Must be awaited, which is why a script that reads declares `async def`.
 
-def send_to(instance: str, command: str, message: Any = ...) -> Awaitable[Any]:
+    A script in a process of its own can also read at its top level, without a handler:
+    `get_state("hue.0.lamp.level").result()` waits for the value.
+    """
+
+def send_to(instance: str, command: str, message: Any = ...) -> Task[Any]:
     """Send a message to another adapter instance, e.g. `send_to("telegram.0", "send", {...})`."""
 
 log: Log
@@ -180,4 +185,8 @@ script_name: str
 """The last segment of the script's id."""
 
 adapter: Any
-"""The engine itself, for what the API above does not cover."""
+"""The engine itself, for what the API above does not cover.
+
+In a script with a process of its own it stands for the engine: its coroutine methods can be called,
+its attributes other than `namespace`, `instance_id` and `config` are not there.
+"""

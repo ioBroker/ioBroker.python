@@ -5,11 +5,12 @@ uses -- routed by ``common.engine``. An instance runs exactly the scripts whose 
 which is how several engines already share one script tree, and it means the existing script
 editor can manage Python scripts without knowing anything about Python.
 
-All scripts share this one process and run as asyncio tasks. That is deliberate: a process per
-script would cost 30-50 MB and its own pair of database connections each, which does not fit the
-machines ioBroker runs on. The trade is that a script which blocks stalls its neighbours -- exactly
-as a ``while(true)`` in a JavaScript script stalls the javascript adapter today, so it is a trade
-users already live with. The watchdog below at least names the culprit.
+Unless told otherwise, scripts share this one process and run as asyncio tasks. That is deliberate:
+a process per script costs tens of megabytes each, which does not fit the machines ioBroker runs on.
+The trade is that a script which blocks stalls its neighbours -- exactly as a ``while(true)`` in a
+JavaScript script stalls the javascript adapter today, so it is a trade users already live with. The
+watchdog below at least names the culprit, and the script that has a reason to can have a process of
+its own: see :mod:`iobpython.process`.
 """
 
 from __future__ import annotations
@@ -17,7 +18,6 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-import traceback
 from typing import Any
 
 from iobroker import Adapter
@@ -25,8 +25,9 @@ from iobroker import Adapter
 from .check import check_source
 from .event import Event, ObjectTree
 from .formatting import format_source
-from .scheduler import CronError, CronExpression, run_cron
-from .script import Script, log_tag
+from .process import Execution, ExecutionError, ProcessScript, check_interpreter
+from .scheduler import start_schedules
+from .script import Script, compile_pattern, format_error, log_tag
 from .secrets import SecretsStore, is_secret_id
 
 __all__ = ["ScriptHost"]
@@ -42,13 +43,23 @@ _BLOCKED_WARN_SECONDS = 2.0
 #: How often the loop says it is alive, and how often the watchdog thread checks that it did.
 _TICK_SECONDS = 1.0
 
+#: How long the engine waits for its scripts' processes when it is stopped itself. The controller
+#: kills it after a second; a script that needs longer cleans up without it, see `worker.py`.
+_UNLOAD_SECONDS = 0.6
+
 
 class ScriptHost(Adapter):
     """Runs every enabled Python script whose ``common.engine`` points at this instance."""
 
     def __init__(self, name: str = "python", instance: int | None = None) -> None:
         super().__init__(name, instance=instance)
-        self._scripts: dict[str, Script] = {}
+        self._scripts: dict[str, Script | ProcessScript] = {}
+        #: Scripts whose body has not returned yet, by id.
+        self._starting: dict[str, Script] = {}
+        #: Why a script that should be running is not, by id. One line each, for the editor.
+        self._errors: dict[str, str] = {}
+        #: Processes on their way out. The same script's next one waits for it.
+        self._leaving: dict[str, asyncio.Task] = {}
         self._crons: dict[str, list[asyncio.Task]] = {}
         self._subscribed: set[str] = set()
         # Last value seen per id, so a handler can be given the previous state -- the
@@ -64,8 +75,8 @@ class ScriptHost(Adapter):
         #: The central credential store, handed to the scripts as `SECRETS`.
         self.secrets = SecretsStore(self)
         self._blocked_warn = _BLOCKED_WARN_SECONDS
-        #: Scripts whose body has not returned yet, by id. Held so the task is not collected while
-        #: it waits, and so stopping such a script does not leave it behind.
+        #: What waits for the bodies in `_starting` to return, by id. Held so the task is not
+        #: collected while it waits, and so stopping such a script does not leave it behind.
         self._pending: dict[str, asyncio.Task] = {}
         #: When the loop last said it was alive, read by the watchdog thread.
         self._tick = 0.0
@@ -104,7 +115,7 @@ class ScriptHost(Adapter):
             await self._sync(obj["_id"], obj)
 
         await self._report()
-        self.log.info(f"{len(self._scripts)} script(s) running")
+        self.log.info(f"{len(self._running())} script(s) running")
 
     async def on_unload(self) -> None:
         self.secrets.clear()
@@ -113,8 +124,10 @@ class ScriptHost(Adapter):
             self._ticker.cancel()
             self._ticker = None
 
-        for id in list(self._scripts):
+        for id in {*self._scripts, *self._starting}:
             await self._stop(id)
+        if self._leaving:
+            await asyncio.wait(self._leaving.values(), timeout=_UNLOAD_SECONDS)
 
     # -- Watchdog ---------------------------------------------------------
 
@@ -173,6 +186,9 @@ class ScriptHost(Adapter):
                 await self.secrets.update(id, obj)
             else:
                 self.secrets.remove(id)
+            for script in self._scripts.values():
+                if isinstance(script, ProcessScript):
+                    script.update_secrets()
             return
 
         if not id.startswith("script."):
@@ -201,13 +217,18 @@ class ScriptHost(Adapter):
 
     async def on_message(self, msg: Any) -> None:
         if msg.command == "listScripts":
-            await self.reply(msg, sorted(self._scripts))
+            await self.reply(msg, self._running())
+        elif msg.command == "scriptStatus":
+            # The same question, answered in full: what each script is doing, and if it is not
+            # running, why not.
+            await self.reply(msg, self._script_status())
         elif msg.command == "reloadScript":
             id = (msg.message or {}).get("id") if isinstance(msg.message, dict) else msg.message
             obj = await self.get_foreign_object(id) if id else None
             if obj:
                 await self._stop(id)
                 await self._sync(id, obj)
+                await self._report()
                 await self.reply(msg, {"reloaded": id})
             else:
                 await self.reply(msg, {"error": f"no such script: {id}"})
@@ -221,6 +242,10 @@ class ScriptHost(Adapter):
             # result goes back to the editor, not to the object.
             message = msg.message if isinstance(msg.message, dict) else {}
             await self.reply(msg, await self._format(message.get("source") or ""))
+        elif msg.command == "checkInterpreter":
+            # Asked from the script's settings, before they are saved: the path is one on this
+            # machine, which the browser knows nothing about.
+            await self.reply(msg, await asyncio.to_thread(check_interpreter, msg.message))
         elif msg.command == "getSecrets":
             # Which credentials exist and what their fields are called, so an editor can offer the
             # available expressions. The decrypted values never leave this process.
@@ -270,78 +295,112 @@ class ScriptHost(Adapter):
     async def _sync(self, id: str, obj: dict[str, Any] | None) -> None:
         """Bring one script's running state in line with its object."""
         wanted = self._ours(obj)
-        running = self._scripts.get(id)
         source = ((obj or {}).get("common") or {}).get("source") or ""
+        execution = None
+        if wanted:
+            try:
+                execution = Execution.of(obj)
+            except ExecutionError as exc:
+                self._fail(id, str(exc))
+                wanted = False
+        else:
+            self._errors.pop(id, None)
 
-        # A changed source means restart: there is no way to patch a running script sensibly.
-        if running is not None and (not wanted or running.source != source):
+        current = self._scripts.get(id) or self._starting.get(id)
+
+        # A changed source means restart: there is no way to patch a running script sensibly. The
+        # same goes for where it runs.
+        if current is not None and (
+            not wanted or current.source != source or current.execution != execution
+        ):
             await self._stop(id)
-            running = None
+            current = None
 
-        if wanted and running is None:
-            await self._start(id, source)
+        if wanted and current is None:
+            await self._start(id, source, execution)
 
-    async def _start(self, id: str, source: str) -> None:
+        await self._release_subscriptions()
+
+    async def _start(self, id: str, source: str, execution: Execution | None = None) -> None:
+        self._errors.pop(id, None)
+
+        if execution is not None and execution.mode != "shared":
+            process = ProcessScript(id, source, execution, self, self._process_changed)
+            self._scripts[id] = process
+            process.start(after=self._leaving.get(id))
+            return
+
         script = Script(id, source, self)
+        script.execution = execution
+        self._starting[id] = script
 
         # The body runs in a worker thread rather than on the loop. It is user code, and the shape
         # a user reaches for first is a loop of its own -- `while True: ... time.sleep(5)`. On the
         # loop that single script freezes the whole adapter: no heartbeat, so admin shows the
         # instance yellow; no pump, so `sigKill` is never answered and every stop ends with the
         # controller killing the process. In a thread it costs that script and nothing else.
-        loading = asyncio.create_task(asyncio.to_thread(script.load))
+        loading = asyncio.create_task(asyncio.to_thread(self._load, script))
 
-        try:
-            await asyncio.wait_for(asyncio.shield(loading), timeout=self._blocked_warn)
-        except asyncio.TimeoutError:
+        done, _ = await asyncio.wait({loading}, timeout=self._blocked_warn)
+        if not done:
             self.log.warn(
                 f"{log_tag(id)} is still running its module body after {self._blocked_warn:g}s -- "
                 "a script body registers its handlers and returns; work that runs for as long as "
-                "the script does belongs in a handler, in schedule(), or in a task of its own"
+                "the script does belongs in a handler, in schedule(), or in a process of its own "
+                "(script settings, \"Execution\")"
             )
             # Finish this start whenever the body returns, if it ever does. Everything else -- the
             # other scripts, the status reporting, stopping this instance -- carries on meanwhile.
             self._pending[id] = asyncio.create_task(self._finish_start(id, script, loading))
             return
-        except Exception:  # noqa: BLE001
-            self.log.error(f"{log_tag(id)} could not be started:\n{traceback.format_exc()}")
-            return
 
-        await self._finish_start(id, script, None)
+        await self._finish_start(id, script, loading)
 
-    async def _finish_start(self, id: str, script: Script, loading: asyncio.Task | None) -> None:
+    @staticmethod
+    def _load(script: Script) -> BaseException | None:
+        """Run a script's body, and return what it raised instead of raising it.
+
+        Returned, because one of the things a body may raise is `SystemExit`, and asyncio does not
+        keep that one to the task it happened in: it ends the loop, and with it every other script.
+        """
+        try:
+            script.load()
+        except SystemExit as exc:
+            # `sys.exit()` at the end of a script is how some people write "that is all".
+            return None if exc.code in (None, 0) else exc
+        except BaseException as exc:  # noqa: BLE001
+            return exc
+        return None
+
+    async def _finish_start(self, id: str, script: Script, loading: asyncio.Task) -> None:
         """Register what the script body asked for: its triggers, its schedules, its subscriptions.
 
         :param id: the script's object id
         :param script: the script whose body has run, or is still running
-        :param loading: the body still running in its thread, or ``None`` when it has returned
+        :param loading: the body, in its thread
         """
-        if loading is not None:
-            try:
-                await loading
-            except Exception:  # noqa: BLE001
-                self.log.error(f"{log_tag(id)} could not be started:\n{traceback.format_exc()}")
-                return
-            finally:
-                self._pending.pop(id, None)
+        late = not loading.done()
+        # Shielded: when the script is stopped meanwhile this wait is cancelled, and the thread
+        # behind it cannot be.
+        error = await asyncio.shield(loading)
 
+        self._pending.pop(id, None)
+        if self._starting.get(id) is script:
+            del self._starting[id]
+
+        if error is not None:
+            text, short = format_error(error, script.filename)
+            script.discard()
+            self._fail(id, short, f"could not be started:\n{text}")
+            return
+
+        if late:
             self.log.info(f"{log_tag(id)} finished its module body")
 
         for pattern in sorted(script.patterns):
             await self._ensure_subscribed(pattern)
 
-        crons: list[asyncio.Task] = []
-        for expression, handler in script.schedules:
-            try:
-                CronExpression(expression)  # fail here, not inside the task
-            except CronError as exc:
-                script.log_error(f"ignoring schedule {expression!r}: {exc}")
-                continue
-            crons.append(
-                asyncio.create_task(
-                    run_cron(expression, lambda h=handler, s=script: s.invoke(h))
-                )
-            )
+        crons = start_schedules(script)
         self._crons[id] = crons
 
         self._scripts[id] = script
@@ -349,27 +408,110 @@ class ScriptHost(Adapter):
             f"{log_tag(id)} started "
             f"({len(script.handlers)} trigger(s), {len(crons)} schedule(s))"
         )
+        if late:
+            await self._report()
+
+    def _fail(self, id: str, short: str, message: str | None = None) -> None:
+        """A script that should be running is not: say why, in the log and to the editor."""
+        self._errors[id] = short
+        self.log.error(f"{log_tag(id)} {message or f'could not be started: {short}'}")
 
     async def _stop(self, id: str) -> None:
         for task in self._crons.pop(id, []):
             task.cancel()
 
+        pending = self._pending.pop(id, None)
+        if pending is not None:
+            pending.cancel()
+
         script = self._scripts.pop(id, None)
-        if script is None:
+        starting = self._starting.pop(id, None)
+        if script is None and starting is None:
             return
 
-        await script.stop()
+        if isinstance(script, ProcessScript):
+            leaving = script.stop()
+            if leaving is not None:
+                self._leaving[id] = leaving
+                leaving.add_done_callback(lambda task: self._gone(id, task))
+            return
+
+        if starting is not None:
+            self.log.warn(
+                f"{log_tag(id)} is stopped while its module body is still running; a thread cannot "
+                "be ended from outside, so it ends with its next call to a function of the engine"
+            )
+        await (script or starting).stop()
         self.log.info(f"{log_tag(id)} stopped")
 
+    def _gone(self, id: str, task: asyncio.Task) -> None:
+        """A script's process has ended after being told to."""
+        if self._leaving.get(id) is task:
+            del self._leaving[id]
+        self.log.info(f"{log_tag(id)} stopped")
+
+    async def _process_changed(self) -> None:
+        """A script in its own process has come up, registered its triggers, or ended."""
+        for script in list(self._scripts.values()):
+            for pattern in sorted(script.patterns):
+                await self._ensure_subscribed(pattern)
+        await self._release_subscriptions()
+        await self._report()
+
     async def _ensure_subscribed(self, pattern: str) -> None:
-        # Never unsubscribed: the SDK has no unsubscribe yet, so a pattern stays for the life of
-        # the process. Harmless (the dispatch below finds no handler) but it does cost traffic --
-        # the first thing to fix once the SDK grows unsubscribe_foreign_states.
         if pattern in self._subscribed:
             return
         await self.subscribe_foreign_states(pattern)
         self._subscribed.add(pattern)
 
+    async def _release_subscriptions(self) -> None:
+        """Stop asking for the states no script watches any more.
+
+        Not while a script is still coming up. What it is going to ask for is unknown until then,
+        and after an edit that is mostly what it asked for before: dropping the subscription in
+        between would also drop the previous values, and with them every `old_state`.
+        """
+        if self._starting or any(
+            isinstance(script, ProcessScript) and script.settling for script in self._scripts.values()
+        ):
+            return
+
+        wanted = {pattern for script in self._scripts.values() for pattern in script.patterns}
+        unused = self._subscribed - wanted
+        if not unused:
+            return
+
+        for pattern in unused:
+            self._subscribed.discard(pattern)
+            await self.unsubscribe_foreign_states(pattern)
+
+        # A value nobody keeps up to date must not turn up later as the previous one.
+        matchers = [compile_pattern(pattern) for pattern in self._subscribed]
+        for id in list(self._previous):
+            if not any(matcher.match(id) for matcher in matchers):
+                del self._previous[id]
+
+    # -- Status ------------------------------------------------------------
+
+    def _running(self) -> list[str]:
+        """The ids of the scripts that are running."""
+        return sorted(id for id, script in self._scripts.items() if script.running)
+
+    def _script_status(self) -> dict[str, dict[str, Any]]:
+        """What every script of this instance is doing.
+
+        ``state`` is ``running``, ``starting``, ``finished`` or ``failed``; a script that is not
+        listed has not been asked to run.
+        """
+        status: dict[str, dict[str, Any]] = {
+            id: {"state": "failed", "error": error} for id, error in self._errors.items()
+        }
+        for id in self._starting:
+            status[id] = {"state": "starting", "mode": "shared"}
+        for id, script in self._scripts.items():
+            status[id] = script.status()
+        return status
+
     async def _report(self) -> None:
-        await self.set_state("scriptsRunning", len(self._scripts), ack=True)
+        await self.set_state("scriptsRunning", len(self._running()), ack=True)
         await self.set_state("info.connection", True, ack=True)

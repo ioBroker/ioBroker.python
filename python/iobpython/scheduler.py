@@ -12,9 +12,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from datetime import datetime, timedelta
-from typing import Awaitable, Callable
+from typing import Any, Awaitable, Callable
 
-__all__ = ["CronExpression", "CronError", "run_cron"]
+__all__ = ["CronExpression", "CronError", "run_cron", "start_schedules"]
 
 #: minute, hour, day-of-month, month, day-of-week
 _RANGES = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
@@ -132,3 +132,21 @@ async def run_cron(
         if asyncio.iscoroutine(result):
             with contextlib.suppress(asyncio.CancelledError):
                 await result
+
+
+def start_schedules(script: Any) -> list[asyncio.Task]:
+    """Start every schedule a script asked for, and return their tasks.
+
+    An expression that cannot be parsed is reported against the script and left out; the others run.
+    """
+    tasks: list[asyncio.Task] = []
+
+    for expression, handler in script.schedules:
+        try:
+            CronExpression(expression)  # fail here, not inside the task
+        except CronError as exc:
+            script.log_error(f"ignoring schedule {expression!r}: {exc}")
+            continue
+        tasks.append(asyncio.create_task(run_cron(expression, lambda h=handler: script.invoke(h))))
+
+    return tasks

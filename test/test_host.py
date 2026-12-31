@@ -283,6 +283,130 @@ class TestReporting:
         assert running is not None and running["val"] == 1
 
 
+class TestExecution:
+    """Where a script runs. The process itself is covered in `test_process.py`; these check that the
+    engine starts, stops and reports one like any other script."""
+
+    async def test_a_script_reacts_from_its_own_process(self, db, start_host) -> None:
+        await put_script(db, in_process("script.py.own", DOUBLER))
+        host = await start_host()
+        assert await wait_until(lambda: _is(host, "script.py.own", "running", registered=True))
+
+        await drive_state(db, "trigger.0.value", 21)
+
+        result = await wait_for_state(db, "result.0.doubled")
+        assert result is not None and result["val"] == 42
+        assert result["from"] == "system.adapter.python.0"
+        assert await wait_until(lambda: _has_value(db, "python.0.scriptsRunning", 1))
+
+    async def test_changing_where_it_runs_restarts_it(self, db, start_host) -> None:
+        await put_script(db, script_object("script.py.move", DOUBLER))
+        host = await start_host()
+        assert host._script_status()["script.py.move"]["mode"] == "shared"
+
+        await put_script(db, in_process("script.py.move", DOUBLER))
+        assert await wait_until(lambda: _runs_in(host, "script.py.move", "process"))
+        assert await wait_until(lambda: _is(host, "script.py.move", "running", registered=True))
+        await drive_state(db, "trigger.0.value", 4)
+        assert (await wait_for_state(db, "result.0.doubled"))["val"] == 8
+
+        await put_script(db, in_process("script.py.move", DOUBLER, enabled=False))
+        assert await wait_until(lambda: _lacks(host, "script.py.move"))
+        assert await wait_until(lambda: _nothing_left(host)), "the process was left behind"
+
+    async def test_a_finished_job_is_not_run_again_by_an_unrelated_write(self, db, start_host) -> None:
+        obj = in_process("script.py.job", 'log.info("job ran")')
+        await put_script(db, obj)
+        host = await start_host()
+        assert await wait_until(lambda: _is(host, "script.py.job", "finished"))
+        since = host._script_status()["script.py.job"]["since"]
+
+        await put_script(db, {**obj, "acl": {"object": 1636}})
+        await put_script(db, script_object("script.py.marker", DOUBLER))
+        assert await wait_until(lambda: _has(host, "script.py.marker"))
+
+        assert host._script_status()["script.py.job"]["since"] == since
+        assert host._running() == ["script.py.marker"]
+
+    async def test_the_status_says_why_a_script_is_not_running(self, db, start_host) -> None:
+        await put_script(db, script_object("script.py.broken", "x = 1\ny = nope"))
+        obj = in_process("script.py.lost", DOUBLER)
+        obj["native"]["execution"] = {"mode": "external", "interpreter": "/no/such/python"}
+        await put_script(db, obj)
+        obj = in_process("script.py.odd", DOUBLER)
+        obj["native"]["execution"] = {"mode": "elsewhere"}
+        await put_script(db, obj)
+
+        host = await start_host()
+        assert await wait_until(lambda: _is(host, "script.py.lost", "failed"))
+
+        status = host._script_status()
+        assert status["script.py.broken"]["error"] == "NameError: name 'nope' is not defined (line 2)"
+        assert "no Python interpreter" in status["script.py.lost"]["error"]
+        assert "unknown execution mode" in status["script.py.odd"]["error"]
+
+        await put_script(db, script_object("script.py.broken", "x = 1", enabled=False))
+        assert await wait_until(lambda: _forgotten(host, "script.py.broken"))
+
+
+class TestSubscriptions:
+    async def test_a_pattern_goes_with_the_last_script_that_used_it(self, db, start_host) -> None:
+        await put_script(db, script_object("script.py.one", DOUBLER))
+        await put_script(db, script_object("script.py.two", DOUBLER))
+        host = await start_host()
+        await drive_state(db, "trigger.0.value", 1)
+        assert await wait_for_state(db, "result.0.doubled") is not None
+
+        await put_script(db, script_object("script.py.one", DOUBLER, enabled=False))
+        assert await wait_until(lambda: _lacks(host, "script.py.one"))
+        assert host._subscribed == {"trigger.0.value"}, "the other script still needs it"
+
+        await put_script(db, script_object("script.py.two", DOUBLER, enabled=False))
+        assert await wait_until(lambda: _watches_nothing(host))
+        assert host._previous == {}, "a value nobody follows must not become an old_state"
+
+    async def test_an_edit_keeps_the_previous_value(self, db, start_host) -> None:
+        await put_script(db, script_object("script.py.prev", EVENT_PREVIOUS))
+        host = await start_host()
+        await drive_state(db, "trigger.0.value", 1)
+        assert await wait_until(lambda: _has_value(db, "result.0.previous", "none"))
+
+        await put_script(db, script_object("script.py.prev", EVENT_PREVIOUS + "# edited\n"))
+        assert await wait_until(lambda: _source_contains(host, "script.py.prev", "# edited"))
+        await drive_state(db, "trigger.0.value", 2)
+
+        assert await wait_until(lambda: _has_value(db, "result.0.previous", 1))
+
+
+def in_process(id: str, source: str, **options) -> dict:
+    obj = script_object(id, source, **options)
+    obj["native"] = {"execution": {"mode": "process"}}
+    return obj
+
+
+async def _is(host, id: str, state: str, registered: bool = False) -> bool:
+    status = host._script_status().get(id) or {}
+    return status.get("state") == state and (
+        not registered or getattr(host._scripts[id], "registered", True)
+    )
+
+
+async def _runs_in(host, id: str, mode: str) -> bool:
+    return (host._script_status().get(id) or {}).get("mode") == mode
+
+
+async def _nothing_left(host) -> bool:
+    return not host._leaving
+
+
+async def _forgotten(host, id: str) -> bool:
+    return id not in host._script_status()
+
+
+async def _watches_nothing(host) -> bool:
+    return not host._subscribed
+
+
 async def _has_value(client, id: str, expected) -> bool:
     state = await wait_for_state(client, id, timeout=0.1)
     return state is not None and state["val"] == expected

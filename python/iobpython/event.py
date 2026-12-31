@@ -13,11 +13,26 @@ is exactly what the JS class does by hand with ``Object.defineProperty``. A hand
 from __future__ import annotations
 
 from functools import cached_property
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from iobroker.types import State
+if TYPE_CHECKING:
+    # For the annotations only: a script in a process of its own uses this class as well, and the
+    # interpreter it runs in need not have the SDK -- see `worker.py`.
+    from iobroker.types import State
 
-__all__ = ["Event", "ObjectTree"]
+__all__ = ["RESOLVED", "Event", "ObjectTree"]
+
+#: The attributes an event takes from the object tree.
+RESOLVED = (
+    "obj",
+    "name",
+    "channel_id",
+    "channel_name",
+    "device_id",
+    "device_name",
+    "enum_ids",
+    "enum_names",
+)
 
 
 class ObjectTree:
@@ -104,7 +119,7 @@ class Event:
         id: str,
         state: State | None,
         old_state: State | None,
-        tree: ObjectTree,
+        tree: ObjectTree | None,
     ) -> None:
         self.id = id
         self.new_state = state
@@ -166,6 +181,13 @@ class Event:
     @cached_property
     def enum_names(self) -> list[Any]:
         return self._tree.enums_of(self.id)[1]
+
+    def resolve(self) -> dict[str, Any]:
+        """Everything the object tree says about this event, computed now.
+
+        For handing the event to another process, which has no tree to compute it from.
+        """
+        return {name: getattr(self, name) for name in RESOLVED}
 
     def __repr__(self) -> str:
         value = self.state.val if self.state else None

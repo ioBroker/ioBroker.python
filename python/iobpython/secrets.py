@@ -22,8 +22,6 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-from iobroker.crypto import decrypt
-
 __all__ = ["SECRETS_PREFIX", "SecretsStore", "is_secret_id", "secret_name"]
 
 #: Prefix of every credential object id.
@@ -238,6 +236,21 @@ class SecretsStore:
         if is_secret_id(id) and self._cache.pop(secret_name(id), None) is not None:
             self._host.log.debug(f'the credential "{secret_name(id)}" was deleted')
 
+    def snapshot(self) -> dict[str, dict[str, Any]] | None:
+        """Every credential with its decrypted fields, or None when scripts may not read them.
+
+        For a script in a process of its own. It travels over that process's private pipe -- never
+        through its environment or its command line, which other programs on the machine can read.
+        """
+        if not self._enabled:
+            return None
+        return {name: dict(credential) for name, credential in self._cache.items()}
+
+    def restore(self, snapshot: dict[str, dict[str, Any]] | None) -> None:
+        """Take over what another process's :meth:`snapshot` returned."""
+        self._enabled = snapshot is not None
+        self._cache = {name: Credential(name, values) for name, values in (snapshot or {}).items()}
+
     def clear(self) -> None:
         """Forget every decrypted credential."""
         self._cache.clear()
@@ -269,6 +282,10 @@ class SecretsStore:
         The rule is adapter-core's: everything in ``native`` is a field except the metadata, and
         only what ``native.encryptedFields`` names is encrypted.
         """
+        # Imported here rather than at the top because a script in a process of its own needs this
+        # module too, and decrypts nothing: its interpreter need not have the SDK.
+        from iobroker.crypto import decrypt
+
         native = obj.get("native") or {}
         encrypted = native.get("encryptedFields")
         encrypted = encrypted if isinstance(encrypted, list) else []
